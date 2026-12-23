@@ -26,7 +26,7 @@ func TestApplyStepsDryRun(t *testing.T) {
 	}
 	out := log.String()
 	for _, want := range []string{
-		"vlanctl --if-create-name eth0 eth0.20",
+		"ip link add link eth0 name eth0.20 type vlan id 20",
 		"brctl addbr brv20",
 		"brctl addif brv20 eth0.20",
 		"grep '[h]ostapd -B /tmp/wl1.1_hapd.conf'", // stop vendor per-radio, self-safe

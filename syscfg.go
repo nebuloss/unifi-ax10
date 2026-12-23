@@ -1,6 +1,6 @@
 // Package ax10adapter translates a UniFi controller system_cfg into the native
 // configuration steps for a TP-Link Archer AX10 (Broadcom BCM6750, stock
-// firmware): Broadcom vlanctl 802.1q uplink subinterfaces, software bridges,
+// firmware): 802.1q uplink subinterfaces, software bridges,
 // and brcmwifi hostapd VAPs. It is read-only and side-effect free: it only
 // computes a plan; nothing here touches a device.
 package ax10adapter

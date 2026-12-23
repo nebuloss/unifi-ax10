@@ -73,7 +73,7 @@ func OSApplyEnv(log func(string, ...any)) ApplyEnv { return ApplyEnvFor(OSPlatfo
 func (p Plan) ApplySteps() []Step {
 	var s []Step
 	for _, v := range p.VLANSubifs {
-		for _, c := range vlanctlCommands(v.Parent, v.VID, v.Name) {
+		for _, c := range v.Commands {
 			s = append(s, Step{Desc: "vlan " + v.Name, Cmd: c})
 		}
 	}
@@ -106,6 +106,13 @@ func (p Plan) ApplySteps() []Step {
 				File: &FileWrite{Path: conf, Mode: 0o600, Content: p.HostapdRadioConf(aps)}},
 			Step{Desc: "launch our hostapd on " + radio, Cmd: "hostapd -B " + conf},
 		)
+		// hostapd brings up the primary (interface=) BSS, but Broadcom leaves the
+		// extra bss= children (wlN.3, the idle OneMesh BSS) down -- nudge them up.
+		// Verified live on the AX10: wl1.3 stayed down until `wl -i wl1.3 bss up`.
+		for i := 1; i < len(aps); i++ {
+			s = append(s, Step{Desc: "bring up extra BSS " + aps[i].Ifname,
+				Cmd: "wl -i " + aps[i].Ifname + " bss up"})
+		}
 	}
 	return s
 }
@@ -119,11 +126,17 @@ func (p Plan) RevertSteps() []Step {
 	var s []Step
 	radios := p.ManagedRadios()
 	for _, radio := range sortedRadios(radios) {
+		aps := radios[radio]
 		s = append(s,
 			Step{Desc: "stop our hostapd on " + radio, Cmd: killHostapd(radioConfPath(radio))},
 			Step{Desc: "restore vendor hostapd on " + radio,
 				Cmd: "hostapd -B " + vendorPrimaryConf(radio) + " 2>/dev/null; true"},
 		)
+		// return the extra bss= children to their stock-idle (down) state
+		for i := 1; i < len(aps); i++ {
+			s = append(s, Step{Desc: "down extra BSS " + aps[i].Ifname,
+				Cmd: "wl -i " + aps[i].Ifname + " bss down 2>/dev/null; true"})
+		}
 	}
 	made := map[int]bool{}
 	for _, v := range p.VLANSubifs {
@@ -139,7 +152,7 @@ func (p Plan) RevertSteps() []Step {
 	}
 	for _, v := range p.VLANSubifs {
 		s = append(s, Step{Desc: "delete vlan " + v.Name,
-			Cmd: "vlanctl --if-delete " + v.Name + " 2>/dev/null; true"})
+			Cmd: "ip link del " + v.Name + " 2>/dev/null; true"})
 	}
 	return s
 }

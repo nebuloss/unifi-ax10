@@ -35,12 +35,11 @@ func TestComputeFromCapture(t *testing.T) {
 		t.Errorf("vlan subif = %+v", s)
 	}
 	wantCmds := []string{
-		"vlanctl --if-create-name eth0 eth0.20",
-		"vlanctl --if eth0 --rx --tags 1 --filter-vid 20 0 --pop-tag --set-rxif eth0.20 --rule-append",
-		"vlanctl --if eth0 --tx --tags 0 --filter-txif eth0.20 --push-tag --set-vid 20 0 --set-pbits 0 0 --rule-append",
+		"ip link add link eth0 name eth0.20 type vlan id 20",
+		"ip link set eth0.20 up",
 	}
 	if strings.Join(s.Commands, "\n") != strings.Join(wantCmds, "\n") {
-		t.Errorf("vlanctl cmds:\n got %q\nwant %q", s.Commands, wantCmds)
+		t.Errorf("vlan subif cmds:\n got %q\nwant %q", s.Commands, wantCmds)
 	}
 
 	byName := map[string]Bridge{}

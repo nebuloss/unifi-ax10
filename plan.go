@@ -15,12 +15,12 @@ var RadioMap = map[string]string{"2g": "wl1", "5g": "wl0"}
 // wlN.3. The Nth managed SSID on a radio is assigned AX10VAPSlots[N].
 var AX10VAPSlots = []int{1, 3}
 
-// VLANSubif is an 802.1q subinterface to create on a trunk port via vlanctl.
+// VLANSubif is an 802.1q subinterface to create on a trunk port.
 type VLANSubif struct {
 	Parent   string
 	VID      int
 	Name     string
-	Commands []string // the exact vlanctl sequence (create + rx + tx rules)
+	Commands []string // the exact 802.1q sequence (ip link add + set up)
 }
 
 // Bridge is a software bridge and its member ports (devnames as the controller
@@ -94,13 +94,17 @@ func security(c Cfg, a string) string {
 	return "wpa" + wpa
 }
 
-// vlanctlCommands returns the exact Broadcom vlanctl sequence to create a
-// tagged subinterface (templates from the device /lib/iptv scripts).
-func vlanctlCommands(parent string, vid int, name string) []string {
+// vlanSubifCommands returns the standard Linux 802.1q sequence to create a
+// tagged VLAN subinterface on a trunk port. 8021q is built into this kernel
+// (/proc/net/vlan present) and, unlike Broadcom vlanctl, leaves the base
+// interface still receiving untagged frames -- so the admin/mgmt network on the
+// untagged uplink is preserved. (vlanctl rules dropped unmatched untagged
+// frames once any rule was added, cutting the device off its own management LAN
+// -- verified live on the AX10.)
+func vlanSubifCommands(parent string, vid int, name string) []string {
 	return []string{
-		fmt.Sprintf("vlanctl --if-create-name %s %s", parent, name),
-		fmt.Sprintf("vlanctl --if %s --rx --tags 1 --filter-vid %d 0 --pop-tag --set-rxif %s --rule-append", parent, vid, name),
-		fmt.Sprintf("vlanctl --if %s --tx --tags 0 --filter-txif %s --push-tag --set-vid %d 0 --set-pbits 0 0 --rule-append", parent, name, vid),
+		fmt.Sprintf("ip link add link %s name %s type vlan id %d", parent, name, vid),
+		fmt.Sprintf("ip link set %s up", name),
 	}
 }
 
@@ -125,7 +129,7 @@ func Compute(c Cfg) Plan {
 		}
 		name := fmt.Sprintf("%s.%d", dev, vid)
 		p.VLANSubifs = append(p.VLANSubifs, VLANSubif{
-			Parent: dev, VID: vid, Name: name, Commands: vlanctlCommands(dev, vid, name),
+			Parent: dev, VID: vid, Name: name, Commands: vlanSubifCommands(dev, vid, name),
 		})
 	}
 
@@ -271,6 +275,10 @@ func (p Plan) ApplyOutline() []string {
 			fmt.Sprintf("write %s (mode 600): %s", radioConfPath(radio), strings.Join(parts, ", ")),
 			fmt.Sprintf("hostapd -B %s   # each VAP joins its VLAN bridge via hostapd bridge=", radioConfPath(radio)),
 		)
+		aps := radios[radio]
+		for i := 1; i < len(aps); i++ {
+			s = append(s, fmt.Sprintf("wl -i %s bss up   # extra bss= child defaults down on brcm", aps[i].Ifname))
+		}
 	}
 	return s
 }
@@ -278,7 +286,7 @@ func (p Plan) ApplyOutline() []string {
 // Dump renders the plan for humans. It never prints the PSK value.
 func (p Plan) Dump() string {
 	var b strings.Builder
-	b.WriteString("VLAN subinterfaces (Broadcom vlanctl):\n")
+	b.WriteString("VLAN subinterfaces (802.1q):\n")
 	for _, s := range p.VLANSubifs {
 		fmt.Fprintf(&b, "  %s  (vid %d on %s)\n", s.Name, s.VID, s.Parent)
 		for _, c := range s.Commands {

@@ -14,7 +14,7 @@ type SimFile struct {
 
 // SimPlatform is an in-memory AX10 stand-in for end-to-end tests. It records
 // every command and file write, serves canned command output, and interprets
-// the apply/revert command vocabulary (vlanctl, brctl, ifconfig, hostapd, kill)
+// the apply/revert command vocabulary (ip link, brctl, ifconfig, hostapd, kill)
 // into tracked state: which VLAN sub-interfaces and bridges exist, each
 // bridge's members and up/down state, and which hostapd instances run. A
 // test can therefore assert the device's end state after Apply, and that
@@ -102,12 +102,12 @@ func (s *SimPlatform) interpret(cmd string) {
 	}
 	f := strings.Fields(cmd)
 	switch {
-	case has(cmd, "vlanctl", "--if-create-name"):
-		if name := tokenAfter(f, "--if-create-name", 2); name != "" { // ... <parent> <name>
+	case has(cmd, "ip link add", "type vlan"):
+		if name := tokenAfter(f, "name", 1); name != "" { // ip link add link <p> name <name> type vlan id <vid>
 			s.Subifs[name] = true
 		}
-	case has(cmd, "vlanctl", "--if-delete"):
-		if name := tokenAfter(f, "--if-delete", 1); name != "" {
+	case has(cmd, "ip link del"):
+		if name := tokenAfter(f, "del", 1); name != "" {
 			delete(s.Subifs, name)
 		}
 	case has(cmd, "brctl", "addbr") && len(f) >= 3:

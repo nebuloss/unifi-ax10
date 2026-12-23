@@ -63,3 +63,33 @@ func TestComputeMadwifi(t *testing.T) {
 		t.Errorf("Dump leaked a PSK value")
 	}
 }
+
+// TestApplyBringsUpExtraBSS checks that the second VAP on a radio (the Broadcom
+// bss= child wl1.3, which defaults down) is explicitly brought up on apply and
+// returned to idle on revert, while the primary VAP is left to hostapd.
+func TestApplyBringsUpExtraBSS(t *testing.T) {
+	raw, err := os.ReadFile("testdata/system_cfg_madwifi.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Compute(ParseCfg(string(raw)))
+
+	var apply, revert []string
+	for _, s := range p.ApplySteps() {
+		apply = append(apply, s.Cmd)
+	}
+	for _, s := range p.RevertSteps() {
+		revert = append(revert, s.Cmd)
+	}
+	joinA, joinR := strings.Join(apply, "\n"), strings.Join(revert, "\n")
+
+	if !strings.Contains(joinA, "wl -i wl1.3 bss up") {
+		t.Errorf("apply should bring up extra BSS wl1.3:\n%s", joinA)
+	}
+	if strings.Contains(joinA, "wl -i wl1.1 bss up") || strings.Contains(joinA, "wl -i wl0.1 bss up") {
+		t.Errorf("apply must not nudge a primary BSS (hostapd owns it):\n%s", joinA)
+	}
+	if !strings.Contains(joinR, "wl -i wl1.3 bss down") {
+		t.Errorf("revert should return extra BSS wl1.3 to idle:\n%s", joinR)
+	}
+}
