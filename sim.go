@@ -92,14 +92,11 @@ func (s *SimPlatform) Reboot() error {
 // interpret mutates simulated state from one command. It understands only the
 // verbs ApplySteps/RevertSteps emit; anything else is recorded but inert.
 func (s *SimPlatform) interpret(cmd string) {
-	// A compound "kill ...; true" still carries the pattern; handle kill first.
-	if strings.Contains(cmd, "pgrep -f '") {
-		if pat := between(cmd, "pgrep -f '", "'"); pat != "" {
-			for conf := range s.Hostapd {
-				if strings.Contains(conf, pat) {
-					s.Hostapd[conf] = false
-				}
-			}
+	// A "kill $(ps w | grep '[h]ostapd -B <conf>' ...)" stops the hostapd for
+	// that conf. Handle it before the field-based parsing below.
+	if strings.Contains(cmd, "[h]ostapd -B ") {
+		if path := between(cmd, "[h]ostapd -B ", "'"); path != "" {
+			s.Hostapd[path] = false
 		}
 		return
 	}

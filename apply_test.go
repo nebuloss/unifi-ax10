@@ -29,9 +29,9 @@ func TestApplyStepsDryRun(t *testing.T) {
 		"vlanctl --if-create-name eth0 eth0.20",
 		"brctl addbr brv20",
 		"brctl addif brv20 eth0.20",
-		"kill $(pgrep -f 'wl1.1_hapd.conf')",
-		"WRITE /tmp/wl1_1_ax10.conf (mode 600)",
-		"hostapd -B /tmp/wl1_1_ax10.conf",
+		"grep '[h]ostapd -B /tmp/wl1.1_hapd.conf'", // stop vendor per-radio, self-safe
+		"WRITE /tmp/wl1_ax10.conf (mode 600)",      // one conf per radio
+		"hostapd -B /tmp/wl1_ax10.conf",
 		"bridge=brv20",
 	} {
 		if !strings.Contains(out, want) {

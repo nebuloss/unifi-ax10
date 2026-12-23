@@ -2,6 +2,7 @@ package ax10adapter
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,15 +50,14 @@ func TestSimPlatformApplyRevertReboot(t *testing.T) {
 			t.Errorf("bridge %q not brought up", bn)
 		}
 	}
-	managed := 0
-	for _, ap := range plan.WiFiAPs {
-		if ap.Ifname == "" || ap.VID == 0 {
-			continue
-		}
-		managed++
-		conf := apConfPath(ap.Ifname)
+	radios := plan.ManagedRadios()
+	if len(radios) == 0 {
+		t.Fatal("fixture produced no managed (tagged) VAPs")
+	}
+	for radio, aps := range radios {
+		conf := radioConfPath(radio)
 		if !sim.Hostapd[conf] {
-			t.Errorf("our hostapd not running for %s", ap.Ifname)
+			t.Errorf("our hostapd not running for radio %s", radio)
 		}
 		f, ok := sim.Files[conf]
 		if !ok {
@@ -67,12 +67,11 @@ func TestSimPlatformApplyRevertReboot(t *testing.T) {
 		if f.Mode != 0o600 {
 			t.Errorf("conf %q mode = %o, want 600", conf, f.Mode)
 		}
-		if len(f.Content) == 0 {
-			t.Errorf("conf %q is empty", conf)
+		for _, ap := range aps { // the radio conf must name every VAP on it
+			if !strings.Contains(string(f.Content), ap.Ifname) {
+				t.Errorf("radio conf %q missing VAP %s", conf, ap.Ifname)
+			}
 		}
-	}
-	if managed == 0 {
-		t.Fatal("fixture produced no managed (tagged) VAPs")
 	}
 
 	Revert(env, plan, false)
@@ -86,12 +85,9 @@ func TestSimPlatformApplyRevertReboot(t *testing.T) {
 			t.Errorf("bridge for vid %d survived revert", vid)
 		}
 	}
-	for _, ap := range plan.WiFiAPs {
-		if ap.Ifname == "" || ap.VID == 0 {
-			continue
-		}
-		if sim.Hostapd[apConfPath(ap.Ifname)] {
-			t.Errorf("our hostapd for %s survived revert", ap.Ifname)
+	for radio := range plan.ManagedRadios() {
+		if sim.Hostapd[radioConfPath(radio)] {
+			t.Errorf("our hostapd for radio %s survived revert", radio)
 		}
 	}
 

@@ -10,6 +10,11 @@ import (
 // on-device recon: wl0 = 5 GHz, wl1 = 2.4 GHz.
 var RadioMap = map[string]string{"2g": "wl1", "5g": "wl0"}
 
+// AX10VAPSlots are the per-radio VAP netdev indices the AX10 pre-creates (wlN.1,
+// wlN.3); wlN.2 does not exist, and the vendor's own second BSS on a radio is
+// wlN.3. The Nth managed SSID on a radio is assigned AX10VAPSlots[N].
+var AX10VAPSlots = []int{1, 3}
+
 // VLANSubif is an 802.1q subinterface to create on a trunk port via vlanctl.
 type VLANSubif struct {
 	Parent   string
@@ -202,15 +207,23 @@ func Compute(c Cfg) Plan {
 	}
 	sort.SliceStable(p.WiFiAPs, func(i, j int) bool { return p.WiFiAPs[i].Devname < p.WiFiAPs[j].Devname })
 
-	// allocate an AX10 VAP netdev (wlN.1, wlN.2 ...) + bridge per managed SSID
+	// allocate an AX10 VAP netdev + bridge per managed SSID. The AX10 pre-creates
+	// only wlN.1 and wlN.3 per radio (recon: wl0/wl0.1/wl0.3, wl1/wl1.1/wl1.3),
+	// and the vendor's own second BSS on a radio is wlN.3 -- so map the Nth VAP
+	// on a radio to AX10VAPSlots[N], never the non-existent wlN.2.
 	slot := map[string]int{}
 	for i := range p.WiFiAPs {
 		ap := &p.WiFiAPs[i]
 		if ap.AX10Radio == "" {
 			continue
 		}
+		n := slot[ap.AX10Radio]
 		slot[ap.AX10Radio]++
-		ap.Ifname = fmt.Sprintf("%s.%d", ap.AX10Radio, slot[ap.AX10Radio])
+		if n >= len(AX10VAPSlots) {
+			p.Notes = append(p.Notes, fmt.Sprintf("radio %s: %d VAPs exceeds pre-created netdevs %v; extra VAP needs a new brcm BSS", ap.AX10Radio, n+1, AX10VAPSlots))
+			continue
+		}
+		ap.Ifname = fmt.Sprintf("%s.%d", ap.AX10Radio, AX10VAPSlots[n])
 		if ap.VID > 0 {
 			ap.BridgeName = fmt.Sprintf("br0.%d", ap.VID)
 		} else {
@@ -220,7 +233,7 @@ func Compute(c Cfg) Plan {
 
 	p.Notes = append(p.Notes,
 		"strategy B: adapter owns hostapd + bridges; vendor WiFi disabled on managed radios",
-		"confirm on-device: brctl addbr/addif availability + how to instantiate a brcm VAP netdev (wlN.M)",
+		"one hostapd per radio: primary VAP as interface=, extra VAPs as bss= children (vendor pattern)",
 		"channel=auto -> defaulted in hostapd.conf; ACS on brcm/nl80211 to verify",
 	)
 	return p
@@ -230,36 +243,34 @@ func Compute(c Cfg) Plan {
 // member names are translated from the controller devnames to AX10 ifnames.
 // It names the hostapd.conf files but never inlines the PSK.
 func (p Plan) ApplyOutline() []string {
-	vap := map[string]string{}
-	for _, ap := range p.WiFiAPs {
-		if ap.Ifname != "" {
-			vap[ap.Devname] = ap.Ifname
-		}
-	}
 	var s []string
 	for _, v := range p.VLANSubifs {
 		s = append(s, v.Commands...)
 	}
-	for _, b := range p.Bridges {
-		if b.VID == 0 {
-			continue // native br0/br-lan already exists
-		}
-		s = append(s, fmt.Sprintf("brctl addbr %s   # confirm brctl addbr/addif on-device", b.Name))
-		for _, port := range b.Ports {
-			name := port
-			if ax := vap[port]; ax != "" {
-				name = ax
-			}
-			s = append(s, fmt.Sprintf("brctl addif %s %s", b.Name, name))
-		}
-		s = append(s, fmt.Sprintf("ifconfig %s up", b.Name))
-	}
-	s = append(s, "# disable vendor WiFi on managed radios (stop vendor hostapd / uci wireless.wlN.disabled=on)")
-	for _, ap := range p.WiFiAPs {
-		if ap.Ifname == "" {
+	made := map[int]bool{}
+	for _, v := range p.VLANSubifs {
+		if made[v.VID] {
 			continue
 		}
-		s = append(s, fmt.Sprintf("write /tmp/%s_hapd.conf (mode 600) -> hostapd -B /tmp/%s_hapd.conf", ap.Ifname, ap.Ifname))
+		made[v.VID] = true
+		bn := bridgeName(v.VID)
+		s = append(s,
+			fmt.Sprintf("brctl addbr %s", bn),
+			fmt.Sprintf("brctl addif %s %s   # tagged uplink", bn, v.Name),
+			fmt.Sprintf("ifconfig %s up", bn),
+		)
+	}
+	radios := p.ManagedRadios()
+	for _, radio := range sortedRadios(radios) {
+		var parts []string
+		for _, ap := range radios[radio] {
+			parts = append(parts, fmt.Sprintf("%s->%s(vlan %d)", ap.Ifname, bridgeName(ap.VID), ap.VID))
+		}
+		s = append(s,
+			fmt.Sprintf("stop vendor hostapd for %s (%s)", radio, vendorPrimaryConf(radio)),
+			fmt.Sprintf("write %s (mode 600): %s", radioConfPath(radio), strings.Join(parts, ", ")),
+			fmt.Sprintf("hostapd -B %s   # each VAP joins its VLAN bridge via hostapd bridge=", radioConfPath(radio)),
+		)
 	}
 	return s
 }

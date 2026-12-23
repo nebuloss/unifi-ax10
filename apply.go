@@ -3,6 +3,7 @@ package ax10adapter
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -10,8 +11,30 @@ import (
 // stays on the stock br-lan and is never touched by apply.
 func bridgeName(vid int) string { return fmt.Sprintf("brv%d", vid) }
 
-func apConfPath(ifname string) string {
-	return "/tmp/" + strings.ReplaceAll(ifname, ".", "_") + "_ax10.conf"
+// radioConfPath is where we write our hostapd.conf for a whole radio (wl0/wl1);
+// the vendor runs one hostapd per radio, so we do too.
+func radioConfPath(radio string) string { return "/tmp/" + radio + "_ax10.conf" }
+
+// vendorPrimaryConf is the stock hostapd.conf for a radio's primary VAP. The
+// vendor's hostapd runs off this file (with bss= children); stopping it frees
+// the radio, and relaunching it restores the stock Wi-Fi without a reboot.
+func vendorPrimaryConf(radio string) string { return "/tmp/" + radio + ".1_hapd.conf" }
+
+// killHostapd stops the hostapd started from confPath. The [h] in the pattern
+// stops grep -- and the apply shell, whose own command line contains this
+// pattern -- from matching themselves, so only the real hostapd is signalled.
+func killHostapd(confPath string) string {
+	return "kill $(ps w | grep '[h]ostapd -B " + confPath + "' | awk '{print $1}') 2>/dev/null; true"
+}
+
+// sortedRadios returns the radio keys in a stable order.
+func sortedRadios(m map[string][]WiFiAP) []string {
+	ks := make([]string, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
 }
 
 // Step is one apply/revert action; exactly one of Cmd or File is set.
@@ -41,9 +64,12 @@ type ApplyEnv struct {
 func OSApplyEnv(log func(string, ...any)) ApplyEnv { return ApplyEnvFor(OSPlatform{}, log) }
 
 // ApplySteps is the ordered strategy-B cutover: VLAN sub-ifs on the trunk, a
-// bridge per tagged VLAN, then take over each managed VAP (stop the vendor
-// hostapd, write our conf, launch our hostapd, which joins the VAP to the
-// bridge). Admin/native stays on the stock br-lan.
+// bridge per tagged VLAN, then take over each managed RADIO -- stop the vendor
+// hostapd for that radio, write our one-hostapd-per-radio conf (primary VAP +
+// bss= children, each bridged to its VLAN), launch our hostapd. The vendor runs
+// one hostapd per radio with bss= children, so running a separate hostapd per
+// VAP on a shared radio would not match the hardware; we mirror the vendor.
+// Admin/native stays on the stock br-lan.
 func (p Plan) ApplySteps() []Step {
 	var s []Step
 	for _, v := range p.VLANSubifs {
@@ -64,35 +90,40 @@ func (p Plan) ApplySteps() []Step {
 			Step{Desc: "bring up " + bn, Cmd: "ifconfig " + bn + " up"},
 		)
 	}
-	for _, ap := range p.WiFiAPs {
-		if ap.Ifname == "" || ap.VID == 0 {
-			continue // native/admin VAPs stay on the stock config
+	radios := p.ManagedRadios()
+	for _, radio := range sortedRadios(radios) {
+		aps := radios[radio]
+		ifs := make([]string, len(aps))
+		for i := range aps {
+			aps[i].BridgeName = bridgeName(aps[i].VID) // our VLAN bridge per VAP
+			ifs[i] = aps[i].Ifname
 		}
-		ap.BridgeName = bridgeName(ap.VID)
-		conf := apConfPath(ap.Ifname)
+		conf := radioConfPath(radio)
 		s = append(s,
-			Step{Desc: "stop vendor hostapd on " + ap.Ifname,
-				Cmd: "kill $(pgrep -f '" + ap.Ifname + "_hapd.conf') 2>/dev/null; true"},
-			Step{Desc: "write hostapd conf for " + ap.Ifname, Secret: true,
-				File: &FileWrite{Path: conf, Mode: 0o600, Content: p.HostapdConf(ap)}},
-			Step{Desc: "launch our hostapd on " + ap.Ifname, Cmd: "hostapd -B " + conf},
+			Step{Desc: "stop vendor hostapd on " + radio + " (" + strings.Join(ifs, ",") + ")",
+				Cmd: killHostapd(vendorPrimaryConf(radio))},
+			Step{Desc: "write hostapd conf for " + radio, Secret: true,
+				File: &FileWrite{Path: conf, Mode: 0o600, Content: p.HostapdRadioConf(aps)}},
+			Step{Desc: "launch our hostapd on " + radio, Cmd: "hostapd -B " + conf},
 		)
 	}
 	return s
 }
 
-// RevertSteps is a best-effort teardown of what ApplySteps added. It does NOT
-// restore the vendor Wi-Fi (that needs a `wifi` reload, which hangs the mgmt
-// SSH) -- a reboot is the guaranteed full revert, since every change is
-// non-persistent.
+// RevertSteps is a best-effort graceful teardown of what ApplySteps added: stop
+// our hostapd per radio and relaunch the vendor hostapd (which restores the
+// stock Wi-Fi onto br-lan without a reboot, since its conf file is still in
+// /tmp), then drop our VLAN bridges and sub-ifs. A reboot remains the
+// guaranteed full revert, since every change is non-persistent.
 func (p Plan) RevertSteps() []Step {
 	var s []Step
-	for _, ap := range p.WiFiAPs {
-		if ap.Ifname == "" || ap.VID == 0 {
-			continue
-		}
-		s = append(s, Step{Desc: "stop our hostapd on " + ap.Ifname,
-			Cmd: "kill $(pgrep -f '" + apConfPath(ap.Ifname) + "') 2>/dev/null; true"})
+	radios := p.ManagedRadios()
+	for _, radio := range sortedRadios(radios) {
+		s = append(s,
+			Step{Desc: "stop our hostapd on " + radio, Cmd: killHostapd(radioConfPath(radio))},
+			Step{Desc: "restore vendor hostapd on " + radio,
+				Cmd: "hostapd -B " + vendorPrimaryConf(radio) + " 2>/dev/null; true"},
+		)
 	}
 	made := map[int]bool{}
 	for _, v := range p.VLANSubifs {

@@ -34,7 +34,7 @@ func TestComputeMadwifi(t *testing.T) {
 	}{
 		"ath0": {"2g", "wl1", "wl1.1", 20}, // test-user, 2.4 GHz, VLAN 20
 		"ath1": {"5g", "wl0", "wl0.1", 20}, // test-user, 5 GHz,   VLAN 20
-		"ath2": {"2g", "wl1", "wl1.2", 30}, // test-iot,  2.4 GHz, VLAN 30
+		"ath2": {"2g", "wl1", "wl1.3", 30}, // test-iot,  2.4 GHz, VLAN 30 (wlN.2 does not exist)
 	}
 	for dev, w := range want {
 		ap, ok := byDev[dev]
