@@ -1,0 +1,14 @@
+# build output
+/ax10ctl
+/ax10informd
+*.arm
+*.exe
+*.test
+
+# secrets & captures — never commit
+pass.txt
+*.authkey
+*_hapd.conf
+*.pcap
+*.backup
+*-real.*
