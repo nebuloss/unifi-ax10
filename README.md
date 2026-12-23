@@ -23,7 +23,10 @@ the AX10 as an ordinary managed access point:
   by band (`syscfg.go`, `plan.go`).
 - **wireless + network apply** — generate `hostapd.conf` and drive the stock
   firmware's own `hostapd`; VLAN sub-ifs via Broadcom `vlanctl`; bridges via
-  `brctl` (`hostapd.go` + apply code). *Log-only by default.*
+  `brctl` (`hostapd.go`, `apply.go`). Dry-run by default; `--commit` to execute.
+- **reboot-watchdog auto-revert** — every apply change is non-persistent, so a
+  reboot is a guaranteed full revert to stock. The watchdog arms an auto-reboot
+  that only a confirmation cancels (`watchdog.go`), making the cutover safe.
 - **telemetry** — parse `iwinfo` into radio + per-station state for the inform
   report (`collect.go`).
 

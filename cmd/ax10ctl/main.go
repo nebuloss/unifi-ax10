@@ -1,16 +1,25 @@
-// Command ax10ctl exposes the AX10 UniFi adapter: turn a controller system_cfg
-// into the device's native plan, render a VAP hostapd.conf, or collect live
-// telemetry. This is the controller-less half of the adapter; the inform-loop
-// daemon is separate. Apply is intentionally not wired here yet (it touches the
-// live device and belongs behind the daemon's health-check + auto-revert).
+// Command ax10ctl is the operator CLI for the AX10 UniFi adapter: inspect the
+// plan, render a VAP hostapd.conf, collect live telemetry, apply the cutover
+// (with dry-run default), and drive the reboot-watchdog auto-revert. Because
+// every apply change is non-persistent, a reboot is a guaranteed full revert to
+// stock, so the watchdog's revert action is simply to reboot.
 package main
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
+	"syscall"
+	"time"
 
 	a "github.com/nebuloss/unifi-ax10"
+)
+
+const (
+	confirmFile = "/tmp/.ax10_cutover_ok"
+	pidFile     = "/tmp/.ax10_watchdog.pid"
 )
 
 func main() {
@@ -44,11 +53,92 @@ func main() {
 		}
 		b, _ := json.MarshalIndent(radios, "", "  ")
 		fmt.Println(string(b))
+	case "apply", "revert":
+		need(3)
+		p := a.Compute(a.ParseCfg(readFile(os.Args[2])))
+		commit := hasFlag("--commit")
+		if !commit {
+			fmt.Println("# DRY RUN — no device changes (pass --commit to execute)")
+		}
+		env := a.OSApplyEnv(func(f string, v ...any) { fmt.Printf(f+"\n", v...) })
+		if os.Args[1] == "apply" {
+			if err := a.Apply(env, p, !commit); err != nil {
+				die("%v", err)
+			}
+		} else {
+			a.Revert(env, p, !commit)
+		}
+	case "watchdog":
+		need(3)
+		watchdog(os.Args[2])
 	default:
 		usage()
 	}
 }
 
+func watchdog(sub string) {
+	switch sub {
+	case "arm":
+		need(4)
+		d, err := time.ParseDuration(os.Args[3])
+		if err != nil {
+			die("bad duration %q: %v", os.Args[3], err)
+		}
+		_ = os.Remove(confirmFile)
+		self, err := os.Executable()
+		if err != nil {
+			die("%v", err)
+		}
+		cmd := exec.Command(self, "watchdog", "_run", strconv.Itoa(int(d.Seconds())))
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // detach: survive SSH close
+		if dn, e := os.OpenFile(os.DevNull, os.O_RDWR, 0); e == nil {
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = dn, dn, dn
+		}
+		if err := cmd.Start(); err != nil {
+			die("arm: %v", err)
+		}
+		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+		_ = cmd.Process.Release()
+		fmt.Printf("watchdog armed: auto-reboot in %s unless 'ax10ctl watchdog confirm' (pid %d)\n", d, cmd.Process.Pid)
+	case "_run":
+		need(4)
+		secs, _ := strconv.Atoi(os.Args[3])
+		w := a.Watchdog{
+			Timeout:   time.Duration(secs) * time.Second,
+			Tick:      time.Second,
+			Confirmed: func() bool { _, err := os.Stat(confirmFile); return err == nil },
+			Sleep:     time.Sleep,
+			Reboot:    func() error { _, err := a.ExecRunner("reboot"); return err },
+		}
+		_, _ = w.Run()
+	case "confirm":
+		if err := os.WriteFile(confirmFile, []byte("ok\n"), 0o644); err != nil {
+			die("confirm: %v", err)
+		}
+		fmt.Println("cutover confirmed — pending auto-revert cancelled")
+	case "status":
+		armed := "no"
+		if b, err := os.ReadFile(pidFile); err == nil {
+			armed = "pid " + string(b)
+		}
+		confirmed := "no"
+		if _, err := os.Stat(confirmFile); err == nil {
+			confirmed = "yes"
+		}
+		fmt.Printf("watchdog armed: %s  confirmed: %s\n", armed, confirmed)
+	default:
+		usage()
+	}
+}
+
+func hasFlag(f string) bool {
+	for _, x := range os.Args[2:] {
+		if x == f {
+			return true
+		}
+	}
+	return false
+}
 func need(n int) {
 	if len(os.Args) < n {
 		usage()
@@ -63,6 +153,12 @@ func readFile(p string) string {
 }
 func die(f string, v ...any) { fmt.Fprintf(os.Stderr, f+"\n", v...); os.Exit(1) }
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: ax10ctl plan <system_cfg> | hostapd <system_cfg> <dev> | collect <ifname...>")
+	fmt.Fprintln(os.Stderr, `usage:
+  ax10ctl plan <system_cfg>
+  ax10ctl hostapd <system_cfg> <dev>
+  ax10ctl collect <ifname...>
+  ax10ctl apply  <system_cfg> [--commit]
+  ax10ctl revert <system_cfg> [--commit]
+  ax10ctl watchdog arm <dur> | confirm | status`)
 	os.Exit(2)
 }
