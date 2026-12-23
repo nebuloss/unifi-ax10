@@ -99,6 +99,15 @@ func vlanctlCommands(parent string, vid int, name string) []string {
 	}
 }
 
+// vidOfBridge returns the VLAN id in a bridge devname like "br0.20", or 0 for a
+// native bridge (no dotted suffix).
+func vidOfBridge(name string) int {
+	if _, suf, ok := strings.Cut(name, "."); ok {
+		return atoi(suf)
+	}
+	return 0
+}
+
 // Compute builds the AX10 plan from a parsed system_cfg.
 func Compute(c Cfg) Plan {
 	var p Plan
@@ -120,10 +129,7 @@ func Compute(c Cfg) Plan {
 		if name == "" {
 			continue
 		}
-		b := Bridge{Name: name}
-		if _, suf, ok := strings.Cut(name, "."); ok {
-			b.VID = atoi(suf)
-		}
+		b := Bridge{Name: name, VID: vidOfBridge(name)}
 		for _, pn := range c.indices("bridge." + n + ".port") {
 			if d := c["bridge."+n+".port."+pn+".devname"]; d != "" {
 				b.Ports = append(b.Ports, d)
@@ -132,8 +138,12 @@ func Compute(c Cfg) Plan {
 		p.Bridges = append(p.Bridges, b)
 	}
 
-	// radios: phy -> {band, channel, country}
+	// radios: phy -> {band, channel, country}; and VAP devname -> phy. A
+	// madwifi-style controller config names VAPs ath0/ath1/... and links each to
+	// its radio via radio.N.devname + radio.N.virtual.M.devname (there is no phy
+	// prefix to parse out of the devname).
 	p.radios = map[string]radioInfo{}
+	vapToPhy := map[string]string{}
 	for _, n := range c.indices("radio") {
 		phy := c["radio."+n+".phyname"]
 		if phy == "" {
@@ -144,6 +154,14 @@ func Compute(c Cfg) Plan {
 			cc = c["radio.countrycode"]
 		}
 		p.radios[phy] = radioInfo{band: band(c["radio."+n+".ieee_mode"]), channel: c["radio."+n+".channel"], country: cc}
+		if d := c["radio."+n+".devname"]; d != "" {
+			vapToPhy[d] = phy
+		}
+		for _, vn := range c.indices("radio." + n + ".virtual") {
+			if d := c["radio."+n+".virtual."+vn+".devname"]; d != "" {
+				vapToPhy[d] = phy
+			}
+		}
 	}
 
 	// devname -> VLAN of the bridge that enslaves it (0 = native)
@@ -160,11 +178,18 @@ func Compute(c Cfg) Plan {
 		if dev == "" || ssid == "" {
 			continue
 		}
-		phy := vapPhy(dev)
+		phy := vapToPhy[dev]
+		if phy == "" {
+			phy = vapPhy(dev) // fallback: a wifiNap0-style devname carries the phy
+		}
 		bnd := p.radios[phy].band
+		vid := portVID[dev]
+		if v := vidOfBridge(c[a+"br.devname"]); v > 0 {
+			vid = v // the controller states the VAP's bridge explicitly
+		}
 		ap := WiFiAP{
 			Devname: dev, Phy: phy, Band: bnd, AX10Radio: RadioMap[bnd],
-			SSID: ssid, Security: security(c, a), VID: portVID[dev],
+			SSID: ssid, Security: security(c, a), VID: vid,
 			Hidden: c[a+"hide_ssid"] == "true",
 		}
 		if k := c[a+"wpa.psk"]; k != "" {
