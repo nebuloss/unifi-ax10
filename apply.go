@@ -37,14 +37,8 @@ type ApplyEnv struct {
 	Log   func(format string, args ...any)
 }
 
-// OSApplyEnv is the real on-device environment.
-func OSApplyEnv(log func(string, ...any)) ApplyEnv {
-	return ApplyEnv{
-		Run:   ExecRunner,
-		Write: func(p string, m os.FileMode, c []byte) error { return os.WriteFile(p, c, m) },
-		Log:   log,
-	}
-}
+// OSApplyEnv is the real on-device environment (backed by OSPlatform).
+func OSApplyEnv(log func(string, ...any)) ApplyEnv { return ApplyEnvFor(OSPlatform{}, log) }
 
 // ApplySteps is the ordered strategy-B cutover: VLAN sub-ifs on the trunk, a
 // bridge per tagged VLAN, then take over each managed VAP (stop the vendor

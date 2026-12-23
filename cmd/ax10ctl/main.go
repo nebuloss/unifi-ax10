@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"syscall"
 	"time"
@@ -57,10 +58,15 @@ func main() {
 		need(3)
 		p := a.Compute(a.ParseCfg(readFile(os.Args[2])))
 		commit := hasFlag("--commit")
+		log := func(f string, v ...any) { fmt.Printf(f+"\n", v...) }
+		if hasFlag("--sim") {
+			runSim(os.Args[1], p, log)
+			return
+		}
 		if !commit {
 			fmt.Println("# DRY RUN — no device changes (pass --commit to execute)")
 		}
-		env := a.OSApplyEnv(func(f string, v ...any) { fmt.Printf(f+"\n", v...) })
+		env := a.OSApplyEnv(log)
 		if os.Args[1] == "apply" {
 			if err := a.Apply(env, p, !commit); err != nil {
 				die("%v", err)
@@ -131,6 +137,35 @@ func watchdog(sub string) {
 	}
 }
 
+// runSim executes apply/revert against the in-memory simulator and prints the
+// resulting device state. File contents are not shown (they hold secrets);
+// only paths, modes and sizes.
+func runSim(op string, p a.Plan, log func(string, ...any)) {
+	fmt.Println("# SIMULATION — no real device touched")
+	s := a.NewSimPlatform()
+	env := a.ApplyEnvFor(s, log)
+	if op == "apply" {
+		if err := a.Apply(env, p, false); err != nil {
+			die("%v", err)
+		}
+	} else {
+		a.Revert(env, p, false)
+	}
+	var files []string
+	for path, f := range s.Files {
+		files = append(files, fmt.Sprintf("%s (mode %o, %d bytes)", path, f.Mode, len(f.Content)))
+	}
+	sort.Strings(files)
+	out, _ := json.MarshalIndent(map[string]any{
+		"subifs":    s.Subifs,
+		"bridges":   s.Bridges,
+		"bridge_up": s.BridgeUp,
+		"hostapd":   s.Hostapd,
+		"files":     files,
+	}, "", "  ")
+	fmt.Printf("\n# resulting simulated state:\n%s\n", out)
+}
+
 func hasFlag(f string) bool {
 	for _, x := range os.Args[2:] {
 		if x == f {
@@ -157,8 +192,8 @@ func usage() {
   ax10ctl plan <system_cfg>
   ax10ctl hostapd <system_cfg> <dev>
   ax10ctl collect <ifname...>
-  ax10ctl apply  <system_cfg> [--commit]
-  ax10ctl revert <system_cfg> [--commit]
+  ax10ctl apply  <system_cfg> [--commit] [--sim]
+  ax10ctl revert <system_cfg> [--commit] [--sim]
   ax10ctl watchdog arm <dur> | confirm | status`)
 	os.Exit(2)
 }
