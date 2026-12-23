@@ -925,7 +925,7 @@ int main(int argc, char **argv) {
 	const char *url = "http://127.0.0.1:8080/inform";
 	const char *keyhex = NULL, *keyfile = NULL, *mac_iface = "eth0";
 	const char *model = "U7LT", *version = "6.8.2.15592", *host = "ax10";
-	const char *applied_file = NULL, *ipopt = NULL;
+	const char *applied_file = NULL, *ipopt = NULL, *bootstrap_file = NULL;
 	int every = 10, broadcast = 0, daemon_mode = 0, iterations = 0, adopt_port = 22;
 
 	for (int i = 1; i < argc; i++) {
@@ -942,13 +942,14 @@ int main(int argc, char **argv) {
 		else if (strcmp(a, "-dump") == 0) g_dump = argval(argc, argv, &i);
 		else if (strcmp(a, "-save-authkey") == 0) g_save_authkey = argval(argc, argv, &i);
 		else if (strcmp(a, "-applied-cfg") == 0) applied_file = argval(argc, argv, &i);
+		else if (strcmp(a, "-cfg") == 0) bootstrap_file = argval(argc, argv, &i);
 		else if (strcmp(a, "-broadcast") == 0) broadcast = 1;
 		else if (strcmp(a, "-apply") == 0) g_do_apply = 1;
 		else if (strcmp(a, "-daemon") == 0) daemon_mode = 1;
 		else if (strcmp(a, "-n") == 0) iterations = atoi(argval(argc, argv, &i));
 		else if (strcmp(a, "-h") == 0 || strcmp(a, "--help") == 0) {
 			printf("usage: ax10 [-url U] [-key HEX | -key-file F] [-mac-iface I] [-ip A]\n"
-			       "            [-broadcast] [-apply] [-applied-cfg F] [-dump F] [-save-authkey F]\n"
+			       "            [-broadcast] [-apply] [-cfg F] [-applied-cfg F] [-dump F] [-save-authkey F]\n"
 			       "            [-every SEC] [-daemon] [-n N] [-model M] [-version V] [-hostname H]\n"
 			       "subcommands: selftest | plan <cfg> | hostapd <cfg> <wlN>\n");
 			return 0;
@@ -971,6 +972,19 @@ int main(int argc, char **argv) {
 	if (applied_file) {
 		char *k = read_whole(applied_file);
 		if (*k) { g_applied_cfg = strdup(k); logmsg("seeded applied-cfg from %s (%zu bytes)", applied_file, strlen(k)); }
+		free(k);
+	}
+	/* -cfg: apply a stored config at boot before the controller answers, so
+	 * Wi-Fi is up immediately and offline-capable; the inform loop then syncs. */
+	if (bootstrap_file && g_do_apply) {
+		char *k = read_whole(bootstrap_file);
+		if (*k && (!g_applied_cfg || strcmp(k, g_applied_cfg) != 0)) {
+			Plan pl; Cfg sc; cfg_parse(k, &sc); compute(&sc, &pl);
+			logmsg("bootstrap: applying stored config from %s (%d VAPs)", bootstrap_file, pl.nvap);
+			apply_plan(&pl);
+			free(g_applied_cfg); g_applied_cfg = strdup(k);
+			for (int i = 0; i < sc.n; i++) { free(sc.p[i].k); free(sc.p[i].v); } free(sc.p);
+		}
 		free(k);
 	}
 
