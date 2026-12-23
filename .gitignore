@@ -5,6 +5,10 @@
 *.exe
 *.test
 
+# cmake build trees (C library)
+/build/
+/build-*/
+
 # secrets & captures — never commit
 pass.txt
 *.authkey
