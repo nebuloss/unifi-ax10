@@ -54,7 +54,7 @@ if(NOT UNIFI_CRYPTO)
 endif()
 target_link_libraries(unifi PUBLIC ${UNIFI_CRYPTO} ${UNIFI_Z})
 if(UNIFI_STATIC)
-  target_link_libraries(unifi PUBLIC dl pthread)   # OpenSSL's static deps
+  target_link_libraries(unifi PUBLIC zstd dl pthread)   # OpenSSL 3 static deps
 endif()
 
 # --- src/lib/platform/* : HAL backends (one dir each) ----------------------
