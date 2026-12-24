@@ -1,8 +1,7 @@
 /* unifi/crypto.h - crypto + zlib primitives used by the inform protocol.
  *
- * Backed by the platform's OpenSSL (EVP) and zlib. Only the subset that is
- * stable across OpenSSL 1.0.2 (device) and 3.x (host) is used, so the same
- * object links against either. */
+ * AES-128 (CBC + GCM) and MD5 are backed by a vendored, constant-time subset
+ * of BearSSL (src/lib/unifi/bearssl/); zlib stays the one external library. */
 #pragma once
 
 #include <stddef.h>

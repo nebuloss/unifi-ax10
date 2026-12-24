@@ -38,24 +38,26 @@ add_library(unifi STATIC
   src/lib/unifi/agent.c
 )
 
-# Crypto + zlib: the device ships OpenSSL 1.0.2 + zlib 1.2.7, the host its own.
-# We call only the stable EVP/zlib subset (src/lib/unifi/openssl_min.h) so one
-# source links against either; the cross toolchain file adds the device .so dir.
-# For a portable, dependency-free binary (e.g. to run on a musl/Alpine box with
-# no glibc), link everything static against the host's .a archives.
+# --- vendored crypto: BearSSL (constant-time AES-128 + GCM + MD5) -----------
+# Upstream, unmodified subset in src/lib/unifi/bearssl/ (MIT). Built as its own
+# lib with warnings off, since it is third-party code we do not lint.
+file(GLOB UNIFI_BEARSSL_SRC ${CMAKE_SOURCE_DIR}/src/lib/unifi/bearssl/*.c)
+add_library(bearssl STATIC ${UNIFI_BEARSSL_SRC})
+target_include_directories(bearssl PUBLIC ${CMAKE_SOURCE_DIR}/src/lib/unifi/bearssl)
+target_compile_options(bearssl PRIVATE -w)
+
+# zlib stays the one external library (device ships 1.2.7, host its own),
+# declared via zlib_min.h so no cross sysroot headers are needed. For a
+# portable, dependency-free binary (e.g. a musl/Alpine box), link it static.
 if(UNIFI_STATIC)
   set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
   add_link_options(-static)
 endif()
-find_library(UNIFI_CRYPTO NAMES crypto libcrypto.so.1.0.0)
-find_library(UNIFI_Z      NAMES z libz.so.1)
-if(NOT UNIFI_CRYPTO)
-  message(FATAL_ERROR "libcrypto not found (set CMAKE_LIBRARY_PATH or use cmake/arm-ax10.toolchain.cmake)")
+find_library(UNIFI_Z NAMES z libz.so.1)
+if(NOT UNIFI_Z)
+  message(FATAL_ERROR "libz not found (set CMAKE_LIBRARY_PATH or use cmake/arm-ax10.toolchain.cmake)")
 endif()
-target_link_libraries(unifi PUBLIC ${UNIFI_CRYPTO} ${UNIFI_Z})
-if(UNIFI_STATIC)
-  target_link_libraries(unifi PUBLIC zstd dl pthread)   # OpenSSL 3 static deps
-endif()
+target_link_libraries(unifi PUBLIC bearssl ${UNIFI_Z})
 
 # --- src/lib/platform/* : HAL backends (one dir each) ----------------------
 # The same agent runs against either; the choice is the platform object passed
