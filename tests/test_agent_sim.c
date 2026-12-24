@@ -44,7 +44,7 @@ int main(void)
 		.replies = replies,
 		.nreplies = 2,
 	};
-	unifi_platform *p = unifi_platform_sim_create(&sopts);
+	unifi_platform *p = unifi_platform_sim_new(&sopts);
 	CHECK(p != NULL);
 
 	unifi_agent_opts o = {0};
@@ -56,7 +56,7 @@ int main(void)
 	o.broadcast = 1;
 	o.apply = 1;
 
-	unifi_agent *a = unifi_agent_create(&o, p);
+	unifi_agent *a = unifi_agent_new(&o, p);
 	CHECK(a != NULL);
 	if (a) {
 		unifi_agent_run(a);
@@ -71,7 +71,7 @@ int main(void)
 		CHECK(count_cmd(p, "udp_send 255.255.255.255:10001") == 2);
 		CHECK(count_cmd(p, "udp_send 233.89.188.1:10001") == 2);
 
-		unifi_agent_destroy(a);
+		unifi_agent_free(a);
 	}
 	p->destroy(p);
 	TEST_DONE("test_agent_sim");

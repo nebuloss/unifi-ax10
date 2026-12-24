@@ -5,11 +5,14 @@
  * and the last pushed system_cfg. It performs inform round-trips over a
  * platform HAL and folds the reply into its state. The higher-level agent
  * decides what to do with a pushed config. */
-#ifndef UNIFI_CLIENT_H
-#define UNIFI_CLIENT_H
+#pragma once
 
 #include <stdint.h>
 #include "platform.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef struct unifi_client unifi_client;
 
@@ -23,8 +26,8 @@ typedef struct {
 	const char *authkey_hex;   /* stored adopt key, or NULL for the default key */
 } unifi_client_opts;
 
-unifi_client *unifi_client_create(const unifi_client_opts *o);
-void          unifi_client_destroy(unifi_client *c);
+unifi_client *unifi_client_new(const unifi_client_opts *o);
+void          unifi_client_free(unifi_client *c);
 
 /* One inform round-trip. Returns the HTTP status, or -1 on transport/encode
  * error. On a 200 reply the key/gcm/adopted/cfgversion are updated and the
@@ -37,4 +40,6 @@ int         unifi_client_adopted(const unifi_client *c);
 int         unifi_client_gcm(const unifi_client *c);
 const char *unifi_client_authkey_hex(const unifi_client *c); /* NULL until adopted */
 
-#endif /* UNIFI_CLIENT_H */
+#ifdef __cplusplus
+}
+#endif

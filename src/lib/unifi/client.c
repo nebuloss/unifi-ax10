@@ -151,7 +151,7 @@ static void handle_reply(unifi_client *c, const char *json)
 
 /* --- lifecycle ------------------------------------------------------------- */
 
-unifi_client *unifi_client_create(const unifi_client_opts *o)
+unifi_client *unifi_client_new(const unifi_client_opts *o)
 {
 	unifi_client *c = calloc(1, sizeof *c);
 	if (!c)
@@ -180,7 +180,7 @@ unifi_client *unifi_client_create(const unifi_client_opts *o)
 	return c;
 }
 
-void unifi_client_destroy(unifi_client *c)
+void unifi_client_free(unifi_client *c)
 {
 	if (!c)
 		return;

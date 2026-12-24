@@ -4,11 +4,14 @@
  * config at startup, then loops: UBNT discovery broadcast (optional), one
  * inform, and - when the pushed config changes - revert the old plan and apply
  * the new one. Persists the adopt key and pushed config to the given paths. */
-#ifndef UNIFI_AGENT_H
-#define UNIFI_AGENT_H
+#pragma once
 
 #include <stdint.h>
 #include "platform.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef struct unifi_agent unifi_agent;
 
@@ -37,8 +40,10 @@ typedef struct {
 	const char *save_authkey;    /* persist the adopt key here on adoption */
 } unifi_agent_opts;
 
-unifi_agent *unifi_agent_create(const unifi_agent_opts *o, unifi_platform *p);
+unifi_agent *unifi_agent_new(const unifi_agent_opts *o, unifi_platform *p);
 int          unifi_agent_run(unifi_agent *a);   /* returns 0 on clean exit */
-void         unifi_agent_destroy(unifi_agent *a);
+void         unifi_agent_free(unifi_agent *a);
 
-#endif /* UNIFI_AGENT_H */
+#ifdef __cplusplus
+}
+#endif

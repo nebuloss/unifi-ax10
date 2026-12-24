@@ -1,6 +1,9 @@
 /* unifi/log.h - timestamped leveled logging. */
-#ifndef UNIFI_LOG_H
-#define UNIFI_LOG_H
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef enum {
 	UNIFI_LOG_ERROR = 0,
@@ -17,4 +20,6 @@ void unifi_log(unifi_log_level lvl, const char *fmt, ...);
 #define unifi_info(...)  unifi_log(UNIFI_LOG_INFO,  __VA_ARGS__)
 #define unifi_debug(...) unifi_log(UNIFI_LOG_DEBUG, __VA_ARGS__)
 
-#endif /* UNIFI_LOG_H */
+#ifdef __cplusplus
+}
+#endif

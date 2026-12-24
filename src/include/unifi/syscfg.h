@@ -1,6 +1,9 @@
 /* unifi/syscfg.h - the UniFi key=value system_cfg / mgmt_cfg map. */
-#ifndef UNIFI_SYSCFG_H
-#define UNIFI_SYSCFG_H
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef struct {
 	char *key;
@@ -21,4 +24,6 @@ const char *unifi_cfg_getf(const unifi_cfg *cfg, const char *fmt, ...);
  * returns the count (<= max). E.g. prefix "radio" over radio.0.*, radio.1.*. */
 int         unifi_cfg_indices(const unifi_cfg *cfg, const char *prefix, int *out, int max);
 
-#endif /* UNIFI_SYSCFG_H */
+#ifdef __cplusplus
+}
+#endif

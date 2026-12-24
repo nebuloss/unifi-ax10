@@ -1,8 +1,11 @@
 /* unifi/buf.h - growable byte buffer. */
-#ifndef UNIFI_BUF_H
-#define UNIFI_BUF_H
+#pragma once
 
 #include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef struct {
 	unsigned char *data;
@@ -19,4 +22,6 @@ void  unifi_buf_printf(unifi_buf *b, const char *fmt, ...);
 char *unifi_buf_steal(unifi_buf *b);
 void  unifi_buf_free(unifi_buf *b);
 
-#endif /* UNIFI_BUF_H */
+#ifdef __cplusplus
+}
+#endif

@@ -6,11 +6,14 @@
  *   - platform/ax10 : real device (system(), sockets, ioctl, /sys)
  *   - platform/sim  : records commands, canned MAC/IP, a scripted controller
  * The agent is given one at construction and never knows which. */
-#ifndef UNIFI_PLATFORM_H
-#define UNIFI_PLATFORM_H
+#pragma once
 
 #include <stddef.h>
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef struct unifi_platform unifi_platform;
 
@@ -56,7 +59,7 @@ int unifi_platform_write_file(unifi_platform *p, const char *path,
 /* --- backends ------------------------------------------------------------- */
 
 /* Real AX10 hardware. */
-unifi_platform *unifi_platform_ax10_create(void);
+unifi_platform *unifi_platform_ax10_new(void);
 
 /* Simulation: records run()/write_file() calls, serves canned MAC/IP, and runs
  * an in-process fake controller that decrypts informs and returns the scripted
@@ -68,10 +71,12 @@ typedef struct {
 	int          nreplies;
 } unifi_sim_opts;
 
-unifi_platform *unifi_platform_sim_create(const unifi_sim_opts *opts);
+unifi_platform *unifi_platform_sim_new(const unifi_sim_opts *opts);
 
 /* Simulation introspection (for tests / dry runs). */
 int         unifi_sim_command_count(unifi_platform *p);
 const char *unifi_sim_command(unifi_platform *p, int i);
 
-#endif /* UNIFI_PLATFORM_H */
+#ifdef __cplusplus
+}
+#endif

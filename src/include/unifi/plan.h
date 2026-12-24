@@ -4,10 +4,13 @@
  * and VAPs allocated to the wlN.{1,3} slots of each radio (wl0=5 GHz, wl1=2.4
  * GHz). It is pure logic (no hardware access); apply.c actuates it via a
  * platform HAL. */
-#ifndef UNIFI_PLAN_H
-#define UNIFI_PLAN_H
+#pragma once
 
 #include "syscfg.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define UNIFI_MAX_SUBIF 16
 #define UNIFI_MAX_VID   16
@@ -53,4 +56,6 @@ void unifi_plan_compute(const unifi_cfg *cfg, unifi_plan *plan);
 /* The managed radios (wl0/wl1 carrying >=1 VAP), sorted; returns the count. */
 int  unifi_plan_managed_radios(const unifi_plan *plan, char out[4][8]);
 
-#endif /* UNIFI_PLAN_H */
+#ifdef __cplusplus
+}
+#endif

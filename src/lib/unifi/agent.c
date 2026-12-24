@@ -60,7 +60,7 @@ static void act(unifi_platform *p, const char *cfg_text, int revert)
 	unifi_cfg_free(&c);
 }
 
-unifi_agent *unifi_agent_create(const unifi_agent_opts *o, unifi_platform *p)
+unifi_agent *unifi_agent_new(const unifi_agent_opts *o, unifi_platform *p)
 {
 	unifi_agent *a = calloc(1, sizeof *a);
 	if (!a)
@@ -82,7 +82,7 @@ unifi_agent *unifi_agent_create(const unifi_agent_opts *o, unifi_platform *p)
 	memcpy(a->mac, o->mac, 6);
 	if (mac_is_zero(a->mac) && p->get_mac && p->get_mac(p, iface, a->mac) != 0) {
 		unifi_error("agent: cannot read MAC of %s", iface);
-		unifi_agent_destroy(a);
+		unifi_agent_free(a);
 		return NULL;
 	}
 	a->ip = o->ip;
@@ -103,9 +103,9 @@ unifi_agent *unifi_agent_create(const unifi_agent_opts *o, unifi_platform *p)
 	co.version = a->version;
 	co.url = o->url;
 	co.authkey_hex = o->authkey_hex;
-	a->client = unifi_client_create(&co);
+	a->client = unifi_client_new(&co);
 	if (!a->client) {
-		unifi_agent_destroy(a);
+		unifi_agent_free(a);
 		return NULL;
 	}
 
@@ -212,11 +212,11 @@ int unifi_agent_run(unifi_agent *a)
 	return 0;
 }
 
-void unifi_agent_destroy(unifi_agent *a)
+void unifi_agent_free(unifi_agent *a)
 {
 	if (!a)
 		return;
-	unifi_client_destroy(a->client);
+	unifi_client_free(a->client);
 	free(a->hostname);
 	free(a->model);
 	free(a->version);

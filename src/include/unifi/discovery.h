@@ -1,9 +1,12 @@
 /* unifi/discovery.h - UBNT L2 discovery packet (UDP 10001). */
-#ifndef UNIFI_DISCOVERY_H
-#define UNIFI_DISCOVERY_H
+#pragma once
 
 #include <stddef.h>
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define UNIFI_DISCOVERY_PORT 10001
 
@@ -22,4 +25,6 @@ typedef struct {
  * length (malloc'd via *out), or -1. */
 long unifi_discovery_build(const unifi_disc_info *info, uint8_t **out);
 
-#endif /* UNIFI_DISCOVERY_H */
+#ifdef __cplusplus
+}
+#endif

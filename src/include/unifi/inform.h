@@ -1,10 +1,13 @@
 /* unifi/inform.h - TNBU inform frame (40-byte header + zlib + AES-128). */
-#ifndef UNIFI_INFORM_H
-#define UNIFI_INFORM_H
+#pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 #include "crypto.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define UNIFI_INFORM_MAGIC   0x544E4255u  /* "TNBU" */
 #define UNIFI_INFORM_HDR_LEN 40
@@ -20,4 +23,6 @@ long unifi_inform_encode(const uint8_t mac[6], const uint8_t *payload, size_t n,
 long unifi_inform_decode(const uint8_t *frame, size_t n,
                          const uint8_t key[UNIFI_KEY_LEN], uint8_t **out);
 
-#endif /* UNIFI_INFORM_H */
+#ifdef __cplusplus
+}
+#endif

@@ -3,11 +3,14 @@
  * Backed by the platform's OpenSSL (EVP) and zlib. Only the subset that is
  * stable across OpenSSL 1.0.2 (device) and 3.x (host) is used, so the same
  * object links against either. */
-#ifndef UNIFI_CRYPTO_H
-#define UNIFI_CRYPTO_H
+#pragma once
 
 #include <stddef.h>
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define UNIFI_KEY_LEN 16
 #define UNIFI_IV_LEN  16
@@ -37,4 +40,6 @@ long unifi_aes128_gcm_decrypt(const uint8_t key[UNIFI_KEY_LEN], const uint8_t iv
                               const uint8_t *in, size_t n,
                               const uint8_t tag[UNIFI_TAG_LEN], uint8_t **out);
 
-#endif /* UNIFI_CRYPTO_H */
+#ifdef __cplusplus
+}
+#endif

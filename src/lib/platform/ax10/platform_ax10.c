@@ -263,7 +263,7 @@ static void ax10_destroy(unifi_platform *p)
 	free(p);
 }
 
-unifi_platform *unifi_platform_ax10_create(void)
+unifi_platform *unifi_platform_ax10_new(void)
 {
 	unifi_platform *p = calloc(1, sizeof *p);
 	if (!p)

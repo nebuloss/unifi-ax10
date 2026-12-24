@@ -28,9 +28,15 @@ cmake/                cross-compile toolchain file
 
 The `unifi_platform` interface (a struct of function pointers + context — the
 Strategy/Bridge pattern) is the one seam between logic and the world. Every
-module is an object with `*_create` / `*_destroy` lifecycle and clear ownership;
+module is an object with `*_new` / `*_free` lifecycle and clear ownership, and
 the abstractions mirror the Go reference (`inform`/`plan`/`syscfg`/`hostapd`/
 `apply`/`discovery`).
+
+Conventions follow the house style of `zeescep` (zeeos-next/zeeagent): opaque
+types with `_new()`/`_free()` (free is NULL-safe), borrowed accessors return
+`get0`-style references owned by the parent, owned returns documented as
+caller-frees, layered downward-only dependencies, and `#pragma once` +
+`extern "C"` public headers under `src/include/unifi/`.
 
 ## Build — host (simulation + tests)
 

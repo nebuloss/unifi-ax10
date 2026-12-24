@@ -215,14 +215,14 @@ int main(int argc, char **argv)
 		setsid();
 	}
 
-	unifi_platform *p = sim ? unifi_platform_sim_create(NULL)
-	                        : unifi_platform_ax10_create();
+	unifi_platform *p = sim ? unifi_platform_sim_new(NULL)
+	                        : unifi_platform_ax10_new();
 	if (!p) { fprintf(stderr, "platform create failed\n"); return 1; }
 
 	if (sim)
 		unifi_info("running against the SIMULATOR (no hardware)");
 
-	unifi_agent *agent = unifi_agent_create(&o, p);
+	unifi_agent *agent = unifi_agent_new(&o, p);
 	if (!agent) {
 		p->destroy(p);
 		return 1;
@@ -236,7 +236,7 @@ int main(int argc, char **argv)
 			printf("  %s\n", unifi_sim_command(p, i));
 	}
 
-	unifi_agent_destroy(agent);
+	unifi_agent_free(agent);
 	p->destroy(p);
 	return 0;
 }

@@ -187,7 +187,7 @@ static void sim_destroy(unifi_platform *p)
 	free(p);
 }
 
-unifi_platform *unifi_platform_sim_create(const unifi_sim_opts *opts)
+unifi_platform *unifi_platform_sim_new(const unifi_sim_opts *opts)
 {
 	unifi_platform *p = calloc(1, sizeof *p);
 	sim_ctx *s = calloc(1, sizeof *s);
