@@ -1,0 +1,11 @@
+# cmake build trees
+/build/
+/build-*/
+
+# secrets & captures — never commit
+pass.txt
+*.authkey
+*_hapd.conf
+*.pcap
+*.backup
+*-real.*
