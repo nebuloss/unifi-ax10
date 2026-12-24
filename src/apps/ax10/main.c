@@ -121,9 +121,13 @@ static int cmd_collect(int n, char **ifs)
 			const unifi_station *st = &rs.stations[k];
 			if (k) printf(",");
 			printf("{\"mac\":\"%s\",\"rssi\":%d,\"signal\":%d,\"noise\":%d,"
-			       "\"tx_rate\":%.1f,\"rx_rate\":%.1f,\"idletime\":%d}",
+			       "\"tx_rate\":%.1f,\"rx_rate\":%.1f,\"idletime\":%d,\"uptime\":%d,"
+			       "\"tx_bytes\":%llu,\"rx_bytes\":%llu,\"tx_packets\":%llu,"
+			       "\"rx_packets\":%llu,\"tx_retries\":%llu,\"tx_failed\":%llu}",
 			       st->mac, st->signal - st->noise, st->signal, st->noise,
-			       st->tx_rate, st->rx_rate, st->inact_ms / 1000);
+			       st->tx_rate, st->rx_rate, st->inact_ms / 1000, st->conn_sec,
+			       st->tx_bytes, st->rx_bytes, st->tx_packets, st->rx_packets,
+			       st->tx_retries, st->tx_failed);
 		}
 		printf("]}");
 		total += rs.nsta;
