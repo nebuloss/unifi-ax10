@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: build + publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y cmake zlib1g-dev wget binutils libmpfr6 libmpc3 libgmp10
+
+      - name: Host build + tests (release gate)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel
+          cmake --build build -j"$(nproc)"
+          ctest --test-dir build --output-on-failure
+
+      - name: Static x86_64 build (sim excluded)
+        run: |
+          cmake -S . -B build-static -DUNIFI_STATIC=ON -DUNIFI_SIM=OFF -DUNIFI_BUILD_TESTS=OFF
+          cmake --build build-static -j"$(nproc)"
+          ./build-static/ax10 selftest
+
+      - name: Fetch Bootlin armv5 glibc toolchain (matches the device)
+        run: |
+          set -eux
+          mkdir -p "$HOME/x-tools" && cd "$HOME/x-tools"
+          base=armv5-eabi--glibc--stable-2018.02-1
+          wget -q "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/${base}.tar.bz2"
+          tar xf "${base}.tar.bz2"
+          TC="$HOME/x-tools/${base}"
+          GCC=$(ls "$TC"/bin/*-gcc | head -1)
+          printf '#!/bin/sh\nexport LD_LIBRARY_PATH="%s/lib:$LD_LIBRARY_PATH"\nexec "%s" "$@"\n' "$TC" "$GCC" > "$HOME/x-tools/ax10-cc"
+          chmod +x "$HOME/x-tools/ax10-cc"
+
+      - name: Provide a link-time libz.so.1 (device supplies the real one at runtime)
+        run: |
+          set -eux
+          base=armv5-eabi--glibc--stable-2018.02-1
+          TC="$HOME/x-tools/${base}"
+          mkdir -p "$HOME/x-tools/ax10-libs"
+          cat > /tmp/zstub.c <<'C'
+          int compress2(void){return 0;}
+          int uncompress(void){return 0;}
+          unsigned long compressBound(unsigned long n){return n+64;}
+          C
+          "$HOME/x-tools/ax10-cc" -shared -fPIC -Wl,-soname,libz.so.1 -o "$HOME/x-tools/ax10-libs/libz.so.1" /tmp/zstub.c
+          ln -sf libz.so.1 "$HOME/x-tools/ax10-libs/libz.so"
+          for l in libc.so.6 ld-linux.so.3; do
+            f=$(find "$TC" -name "$l" | head -1); [ -n "$f" ] && cp -a "$f" "$HOME/x-tools/ax10-libs/" || true
+          done
+
+      - name: Cross-compile ARM device binary
+        run: |
+          cmake -S . -B build-arm -DCMAKE_TOOLCHAIN_FILE=cmake/arm-ax10.toolchain.cmake
+          cmake --build build-arm -j"$(nproc)"
+          readelf -d build-arm/ax10 | grep NEEDED
+          if nm build-arm/ax10 2>/dev/null | grep -iE 'platform_sim_new|unifi_sim_command'; then echo "sim leaked" >&2; exit 1; fi
+
+      - name: Assemble release artifacts
+        run: |
+          set -eux
+          V="${GITHUB_REF_NAME}"
+          mkdir -p dist
+          cp build-arm/ax10    "dist/ax10-${V}-armv7-device"
+          cp build-static/ax10 "dist/ax10-${V}-x86_64-static"
+          ( cd dist && sha256sum ax10-* > SHA256SUMS.txt && cat SHA256SUMS.txt )
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
+          body: |
+            **UniFi inform/apply agent for the TP-Link Archer AX10** (Broadcom BCM6750, armv7, glibc) — the C reimplementation (`libunifi`). Makes a stock AX10 adopt into and be managed by a real UniFi Network controller, including **connected-client reporting** (`vap_table`/`sta_table`). Crypto is vendored BearSSL (constant-time AES-128 CBC/GCM + MD5); zlib is the one external lib.
+
+            ### Artifacts
+            - `ax10-<tag>-armv7-device` — the device binary; dynamically needs only `libz.so.1` + `libc.so.6`, fits the 128 KB `icons` partition.
+            - `ax10-<tag>-x86_64-static` — portable static build (sim backend excluded), handy for a musl/Alpine test host.
+            - `SHA256SUMS.txt`
+
+            ### Build from source
+            Host: `cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel && cmake --build build && ctest --test-dir build`.
+            Device: `cmake -S . -B build-arm -DCMAKE_TOOLCHAIN_FILE=cmake/arm-ax10.toolchain.cmake && cmake --build build-arm`.
