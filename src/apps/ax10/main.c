@@ -15,6 +15,7 @@
 #include "unifi/syscfg.h"
 #include "unifi/inform.h"
 #include "unifi/crypto.h"
+#include "unifi/collect.h"
 #include "unifi/log.h"
 
 #include <stdio.h>
@@ -102,6 +103,37 @@ static int cmd_plan(const char *path)
 	return 0;
 }
 
+static int cmd_collect(int n, char **ifs)
+{
+	unifi_platform *p = unifi_platform_ax10_new();
+	if (!p) { fprintf(stderr, "platform create failed\n"); return 1; }
+	int total = 0;
+	printf("{\"vap_table\":[");
+	for (int i = 0; i < n; i++) {
+		unifi_radio_state rs;
+		unifi_collect_radio(p, ifs[i], &rs);
+		const char *radio = (rs.freq_mhz >= 4000 || rs.channel >= 36) ? "na" : "ng";
+		if (i) printf(",");
+		printf("{\"name\":\"%s\",\"essid\":\"%s\",\"bssid\":\"%s\",\"radio\":\"%s\","
+		       "\"channel\":%d,\"num_sta\":%d,\"sta_table\":[",
+		       ifs[i], rs.ssid, rs.bssid, radio, rs.channel, rs.nsta);
+		for (int k = 0; k < rs.nsta; k++) {
+			const unifi_station *st = &rs.stations[k];
+			if (k) printf(",");
+			printf("{\"mac\":\"%s\",\"rssi\":%d,\"signal\":%d,\"noise\":%d,"
+			       "\"tx_rate\":%.1f,\"rx_rate\":%.1f,\"idletime\":%d}",
+			       st->mac, st->signal - st->noise, st->signal, st->noise,
+			       st->tx_rate, st->rx_rate, st->inact_ms / 1000);
+		}
+		printf("]}");
+		total += rs.nsta;
+		unifi_radio_state_free(&rs);
+	}
+	printf("],\"num_sta\":%d}\n", total);
+	p->destroy(p);
+	return 0;
+}
+
 static int cmd_hostapd(const char *path, const char *radio)
 {
 	char *txt = read_whole(path);
@@ -137,7 +169,7 @@ static void usage(void)
 	printf("usage: ax10 [--sim] [-url U] [-key HEX | -key-file F] [-mac M | -mac-iface I] [-ip A]\n"
 	       "            [-broadcast] [-apply] [-cfg F] [-applied-cfg F] [-dump F] [-save-authkey F]\n"
 	       "            [-every SEC] [-daemon] [-n N] [-model M] [-version V] [-hostname H]\n"
-	       "subcommands: selftest | plan <cfg> | hostapd <cfg> <wlN>\n");
+	       "subcommands: selftest | plan <cfg> | hostapd <cfg> <wlN> | collect <wlN.M...>\n");
 }
 
 int main(int argc, char **argv)
@@ -154,6 +186,10 @@ int main(int argc, char **argv)
 		if (argc < 4) { fprintf(stderr, "usage: ax10 hostapd <cfg> <wlN>\n"); return 1; }
 		return cmd_hostapd(argv[2], argv[3]);
 	}
+	if (argc > 1 && strcmp(argv[1], "collect") == 0) {
+		if (argc < 3) { fprintf(stderr, "usage: ax10 collect <wlN.M> [wlN.M ...]\n"); return 1; }
+		return cmd_collect(argc - 2, argv + 2);
+	}
 
 	unifi_agent_opts o = {0};
 	o.url = "http://127.0.0.1:8080/inform";
@@ -164,12 +200,22 @@ int main(int argc, char **argv)
 	o.every_sec = 10;
 	o.adopt_port = 22;
 
-	int sim = 0, daemon_mode = 0, every_set = 0;
+	int daemon_mode = 0, every_set = 0;
+#ifdef UNIFI_HAVE_SIM
+	int sim = 0;
+#endif
 	const char *keyhex = NULL, *keyfile = NULL, *ipopt = NULL, *macopt = NULL;
 
 	for (int i = 1; i < argc; i++) {
 		char *a = argv[i];
-		if      (strcmp(a, "--sim") == 0)          sim = 1;
+		if      (strcmp(a, "--sim") == 0) {
+#ifdef UNIFI_HAVE_SIM
+			sim = 1;
+#else
+			fprintf(stderr, "--sim is not built into this (hardware) binary\n");
+			return 1;
+#endif
+		}
 		else if (strcmp(a, "-url") == 0)           o.url = argval(argc, argv, &i);
 		else if (strcmp(a, "-key") == 0)           keyhex = argval(argc, argv, &i);
 		else if (strcmp(a, "-key-file") == 0)      keyfile = argval(argc, argv, &i);
@@ -210,6 +256,7 @@ int main(int argc, char **argv)
 			o.mac[k] = (uint8_t)b[k];
 	}
 
+#ifdef UNIFI_HAVE_SIM
 	/* A simulated run is finite and un-throttled by default, and dumps what it
 	 * would have done. */
 	if (sim) {
@@ -218,6 +265,7 @@ int main(int argc, char **argv)
 		if (!every_set)
 			o.every_sec = 0;
 	}
+#endif
 
 	if (daemon_mode) {
 		pid_t pid = fork();
@@ -226,12 +274,18 @@ int main(int argc, char **argv)
 		setsid();
 	}
 
+#ifdef UNIFI_HAVE_SIM
 	unifi_platform *p = sim ? unifi_platform_sim_new(NULL)
 	                        : unifi_platform_ax10_new();
+#else
+	unifi_platform *p = unifi_platform_ax10_new();
+#endif
 	if (!p) { fprintf(stderr, "platform create failed\n"); return 1; }
 
+#ifdef UNIFI_HAVE_SIM
 	if (sim)
 		unifi_info("running against the SIMULATOR (no hardware)");
+#endif
 
 	unifi_agent *agent = unifi_agent_new(&o, p);
 	if (!agent) {
@@ -240,12 +294,14 @@ int main(int argc, char **argv)
 	}
 	unifi_agent_run(agent);
 
+#ifdef UNIFI_HAVE_SIM
 	if (sim) {
 		int n = unifi_sim_command_count(p);
 		printf("\n=== simulated commands (%d) ===\n", n);
 		for (int i = 0; i < n; i++)
 			printf("  %s\n", unifi_sim_command(p, i));
 	}
+#endif
 
 	unifi_agent_free(agent);
 	p->destroy(p);

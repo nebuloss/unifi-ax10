@@ -10,6 +10,7 @@ endif()
 option(UNIFI_BUILD_APP   "Build the ax10 agent executable" ON)
 option(UNIFI_BUILD_TESTS "Build unit tests (host/sim)"     ON)
 option(UNIFI_STATIC      "Link the app fully static (portable across libc, e.g. musl/Alpine)" OFF)
+option(UNIFI_SIM         "Build the simulation backend + --sim (host only; off for hardware)" ON)
 
 add_compile_options(-Os -Wall -Wextra -Wno-unused-parameter
                     -ffunction-sections -fdata-sections)
@@ -34,6 +35,7 @@ add_library(unifi STATIC
   src/lib/unifi/hostapd.c
   src/lib/unifi/apply.c
   src/lib/unifi/platform.c
+  src/lib/unifi/collect.c
   src/lib/unifi/client.c
   src/lib/unifi/agent.c
 )
@@ -65,22 +67,38 @@ target_link_libraries(unifi PUBLIC bearssl ${UNIFI_Z})
 add_library(platform_ax10 STATIC src/lib/platform/ax10/platform_ax10.c)
 target_link_libraries(platform_ax10 PUBLIC unifi)
 
-add_library(platform_sim STATIC src/lib/platform/sim/platform_sim.c)
-target_link_libraries(platform_sim PUBLIC unifi)
+# The simulation backend is host-only: a hardware build excludes it so no sim
+# code ships on the device (UNIFI_SIM is forced OFF by the cross toolchain).
+if(UNIFI_SIM)
+  add_library(platform_sim STATIC src/lib/platform/sim/platform_sim.c)
+  target_link_libraries(platform_sim PUBLIC unifi)
+endif()
 
 # --- src/apps/ax10 : the agent executable ----------------------------------
 if(UNIFI_BUILD_APP)
   add_executable(ax10 src/apps/ax10/main.c)
-  target_link_libraries(ax10 PRIVATE platform_ax10 platform_sim unifi)
+  if(UNIFI_SIM)
+    target_link_libraries(ax10 PRIVATE platform_ax10 platform_sim unifi)
+    target_compile_definitions(ax10 PRIVATE UNIFI_HAVE_SIM=1)
+  else()
+    target_link_libraries(ax10 PRIVATE platform_ax10 unifi)
+  endif()
   set_target_properties(ax10 PROPERTIES LINK_FLAGS "-s")
 endif()
 
 # --- tests : host/sim, no hardware -----------------------------------------
 if(UNIFI_BUILD_TESTS)
   enable_testing()
-  foreach(t crypto syscfg plan hostapd inform agent_sim)
+  # Pure-library tests need no platform backend.
+  foreach(t crypto syscfg plan hostapd inform collect)
     add_executable(test_${t} tests/test_${t}.c)
-    target_link_libraries(test_${t} PRIVATE platform_sim unifi)
+    target_link_libraries(test_${t} PRIVATE unifi)
     add_test(NAME ${t} COMMAND test_${t})
   endforeach()
+  # The agent end-to-end test drives the simulation backend.
+  if(UNIFI_SIM)
+    add_executable(test_agent_sim tests/test_agent_sim.c)
+    target_link_libraries(test_agent_sim PRIVATE platform_sim unifi)
+    add_test(NAME agent_sim COMMAND test_agent_sim)
+  endif()
 endif()

@@ -3,6 +3,7 @@
  * Runs shell commands via system(), reads MAC from /sys, IPv4 via ioctl, and
  * speaks HTTP/UDP over raw sockets. This is the only file that actually touches
  * the device. */
+#define _GNU_SOURCE
 #include "unifi/platform.h"
 #include "unifi/buf.h"
 #include "unifi/log.h"
@@ -258,6 +259,22 @@ static int ax10_udp_send(unifi_platform *p, uint32_t src_ip, const char *dst_ip,
 	return w < 0 ? -1 : 0;
 }
 
+static char *ax10_run_capture(unifi_platform *p, const char *cmd)
+{
+	(void)p;
+	FILE *f = popen(cmd, "r");
+	if (!f)
+		return NULL;
+	unifi_buf b;
+	unifi_buf_init(&b);
+	unsigned char tmp[4096];
+	size_t r;
+	while ((r = fread(tmp, 1, sizeof tmp, f)) > 0)
+		unifi_buf_append(&b, tmp, r);
+	pclose(f);
+	return unifi_buf_steal(&b);
+}
+
 static void ax10_destroy(unifi_platform *p)
 {
 	free(p);
@@ -276,6 +293,7 @@ unifi_platform *unifi_platform_ax10_new(void)
 	p->get_ipv4 = ax10_get_ipv4;
 	p->http_post = ax10_http_post;
 	p->udp_send = ax10_udp_send;
+	p->run_capture = ax10_run_capture;
 	p->destroy = ax10_destroy;
 	return p;
 }

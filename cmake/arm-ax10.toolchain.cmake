@@ -24,3 +24,7 @@ set(CMAKE_FIND_ROOT_PATH "${_tc}" "${_libs}")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
+
+# Hardware builds ship neither the host simulation backend nor the unit tests.
+set(UNIFI_SIM OFF CACHE BOOL "no simulation backend on hardware" FORCE)
+set(UNIFI_BUILD_TESTS OFF CACHE BOOL "no host tests on hardware" FORCE)

@@ -2,6 +2,8 @@
 #include "unifi/inform.h"
 #include "unifi/crypto.h"
 #include "unifi/syscfg.h"
+#include "unifi/plan.h"
+#include "unifi/collect.h"
 #include "unifi/json.h"
 #include "unifi/buf.h"
 #include "unifi/log.h"
@@ -63,7 +65,59 @@ static void serial_of(const char *mac, char out[16])
 	out[j] = 0;
 }
 
-static char *build_payload(const unifi_client *c, uint32_t uptime)
+/* Append a vap_table built from the last pushed system_cfg: one row per VAP in
+ * the computed plan, each with its live sta_table (via iwinfo through the
+ * platform). Returns the total associated-station count. */
+static int emit_vap_table(unifi_buf *b, const unifi_client *c, unifi_platform *p)
+{
+	int total = 0;
+	unifi_buf_puts(b, "\"vap_table\":[");
+	if (c->system_cfg && p && p->run_capture) {
+		unifi_cfg cfg;
+		unifi_cfg_parse(c->system_cfg, &cfg);
+		unifi_plan pl;
+		unifi_plan_compute(&cfg, &pl);
+		for (int i = 0; i < pl.nvap; i++) {
+			const unifi_vap *v = &pl.vaps[i];
+			unifi_radio_state rs;
+			unifi_collect_radio(p, v->ifname, &rs);
+			const char *radio = (v->band[0] == '5') ? "na" : "ng";
+			const char *essid = rs.ssid[0] ? rs.ssid : v->ssid;
+			int chan = rs.channel;
+			if (i)
+				unifi_buf_puts(b, ",");
+			unifi_buf_printf(b,
+				"{\"name\":\"%s\",\"essid\":\"%s\",\"bssid\":\"%s\",\"radio\":\"%s\","
+				"\"channel\":%d,\"usage\":\"user\",\"state\":\"RUN\",\"up\":true,\"t\":\"vap\","
+				"\"num_sta\":%d,\"user-num_sta\":%d,\"guest-num_sta\":0,"
+				"\"rx_bytes\":0,\"tx_bytes\":0,\"sta_table\":[",
+				v->ifname, essid, rs.bssid, radio, chan, rs.nsta, rs.nsta);
+			for (int k = 0; k < rs.nsta; k++) {
+				const unifi_station *st = &rs.stations[k];
+				int rssi = st->signal - st->noise;
+				if (k)
+					unifi_buf_puts(b, ",");
+				unifi_buf_printf(b,
+					"{\"mac\":\"%s\",\"signal\":%d,\"noise\":%d,\"rssi\":%d,"
+					"\"tx_rate\":%d,\"rx_rate\":%d,\"idletime\":%d,\"uptime\":0,"
+					"\"tx_bytes\":0,\"rx_bytes\":0,\"tx_packets\":0,\"rx_packets\":0,"
+					"\"channel\":%d,\"radio\":\"%s\",\"essid\":\"%s\","
+					"\"bssid\":\"%s\",\"ap_mac\":\"%s\"}",
+					st->mac, st->signal, st->noise, rssi,
+					(int)(st->tx_rate * 1000), (int)(st->rx_rate * 1000),
+					st->inact_ms / 1000, chan, radio, essid, rs.bssid, c->macstr);
+			}
+			unifi_buf_puts(b, "]}");
+			total += rs.nsta;
+			unifi_radio_state_free(&rs);
+		}
+		unifi_cfg_free(&cfg);
+	}
+	unifi_buf_puts(b, "]");
+	return total;
+}
+
+static char *build_payload(const unifi_client *c, unifi_platform *p, uint32_t uptime)
 {
 	char ipstr[16];
 	struct in_addr ia;
@@ -94,8 +148,12 @@ static char *build_payload(const unifi_client *c, uint32_t uptime)
 		"{\"name\":\"wifi1\",\"radio\":\"na\",\"channel\":\"auto\",\"ht\":\"80\",\"min_txpower\":5,"
 		"\"max_txpower\":23,\"nss\":2,\"tx_power\":\"auto\",\"tx_power_mode\":\"auto\",\"antenna_gain\":3,"
 		"\"builtin_antenna\":true,\"builtin_ant_gain\":3}],");
-	unifi_buf_puts(&b,
-		"\"vap_table\":[],\"selfrun_beacon\":true,\"isolated\":false,\"locating\":false}");
+	int nsta = emit_vap_table(&b, c, p);
+	unifi_buf_printf(&b,
+		",\"num_sta\":%d,\"user-num_sta\":%d,\"guest-num_sta\":0,"
+		"\"stat\":{\"user-num_sta\":%d},"
+		"\"selfrun_beacon\":true,\"isolated\":false,\"locating\":false}",
+		nsta, nsta, nsta);
 	return unifi_buf_steal(&b);
 }
 
@@ -199,7 +257,7 @@ int unifi_client_inform(unifi_client *c, unifi_platform *p, uint32_t uptime)
 	if (!p || !p->http_post)
 		return -1;
 
-	char *payload = build_payload(c, uptime);
+	char *payload = build_payload(c, p, uptime);
 	uint8_t *frame = NULL;
 	long fl = unifi_inform_encode(c->mac, (const uint8_t *)payload, strlen(payload),
 	                              c->key, c->gcm, &frame);

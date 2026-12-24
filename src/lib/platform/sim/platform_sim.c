@@ -175,6 +175,15 @@ static int sim_http_post(unifi_platform *p, const char *url,
 	return 0;
 }
 
+static char *sim_run_capture(unifi_platform *p, const char *cmd)
+{
+	(void)p;
+	(void)cmd;
+	/* The sim has no Wi-Fi; collection finds no stations. Reads are not
+	 * recorded, so the command log stays limited to mutating operations. */
+	return strdup("");
+}
+
 static void sim_destroy(unifi_platform *p)
 {
 	sim_ctx *s = p->ctx;
@@ -217,6 +226,7 @@ unifi_platform *unifi_platform_sim_new(const unifi_sim_opts *opts)
 	p->get_ipv4 = sim_get_ipv4;
 	p->http_post = sim_http_post;
 	p->udp_send = sim_udp_send;
+	p->run_capture = sim_run_capture;
 	p->destroy = sim_destroy;
 	return p;
 }

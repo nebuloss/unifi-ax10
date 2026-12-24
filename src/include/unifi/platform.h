@@ -48,6 +48,11 @@ struct unifi_platform {
 	int (*udp_send)(unifi_platform *p, uint32_t src_ip, const char *dst_ip,
 	                int port, const uint8_t *pkt, size_t n);
 
+	/* Run a shell command and capture its stdout. Returns a malloc'd
+	 * NUL-terminated buffer (caller frees), or NULL on failure. Optional:
+	 * NULL when the backend cannot capture output. */
+	char *(*run_capture)(unifi_platform *p, const char *cmd);
+
 	void (*destroy)(unifi_platform *p);
 };
 
