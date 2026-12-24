@@ -134,7 +134,7 @@ static const char *argval(int argc, char **argv, int *i)
 
 static void usage(void)
 {
-	printf("usage: ax10 [--sim] [-url U] [-key HEX | -key-file F] [-mac-iface I] [-ip A]\n"
+	printf("usage: ax10 [--sim] [-url U] [-key HEX | -key-file F] [-mac M | -mac-iface I] [-ip A]\n"
 	       "            [-broadcast] [-apply] [-cfg F] [-applied-cfg F] [-dump F] [-save-authkey F]\n"
 	       "            [-every SEC] [-daemon] [-n N] [-model M] [-version V] [-hostname H]\n"
 	       "subcommands: selftest | plan <cfg> | hostapd <cfg> <wlN>\n");
@@ -165,7 +165,7 @@ int main(int argc, char **argv)
 	o.adopt_port = 22;
 
 	int sim = 0, daemon_mode = 0, every_set = 0;
-	const char *keyhex = NULL, *keyfile = NULL, *ipopt = NULL;
+	const char *keyhex = NULL, *keyfile = NULL, *ipopt = NULL, *macopt = NULL;
 
 	for (int i = 1; i < argc; i++) {
 		char *a = argv[i];
@@ -174,6 +174,7 @@ int main(int argc, char **argv)
 		else if (strcmp(a, "-key") == 0)           keyhex = argval(argc, argv, &i);
 		else if (strcmp(a, "-key-file") == 0)      keyfile = argval(argc, argv, &i);
 		else if (strcmp(a, "-mac-iface") == 0)     o.mac_iface = argval(argc, argv, &i);
+		else if (strcmp(a, "-mac") == 0)           macopt = argval(argc, argv, &i);
 		else if (strcmp(a, "-ip") == 0)            ipopt = argval(argc, argv, &i);
 		else if (strcmp(a, "-model") == 0)         o.model = argval(argc, argv, &i);
 		else if (strcmp(a, "-version") == 0)       o.version = argval(argc, argv, &i);
@@ -198,6 +199,16 @@ int main(int argc, char **argv)
 	o.authkey_hex = keyhex;
 	if (ipopt)
 		o.ip = inet_addr(ipopt);
+	if (macopt) {
+		unsigned b[6];
+		if (sscanf(macopt, "%x:%x:%x:%x:%x:%x",
+		           &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != 6) {
+			fprintf(stderr, "bad -mac %s (want AA:BB:CC:DD:EE:FF)\n", macopt);
+			return 1;
+		}
+		for (int k = 0; k < 6; k++)
+			o.mac[k] = (uint8_t)b[k];
+	}
 
 	/* A simulated run is finite and un-throttled by default, and dumps what it
 	 * would have done. */

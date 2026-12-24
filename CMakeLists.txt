@@ -9,6 +9,7 @@ endif()
 
 option(UNIFI_BUILD_APP   "Build the ax10 agent executable" ON)
 option(UNIFI_BUILD_TESTS "Build unit tests (host/sim)"     ON)
+option(UNIFI_STATIC      "Link the app fully static (portable across libc, e.g. musl/Alpine)" OFF)
 
 add_compile_options(-Os -Wall -Wextra -Wno-unused-parameter
                     -ffunction-sections -fdata-sections)
@@ -40,12 +41,21 @@ add_library(unifi STATIC
 # Crypto + zlib: the device ships OpenSSL 1.0.2 + zlib 1.2.7, the host its own.
 # We call only the stable EVP/zlib subset (src/lib/unifi/openssl_min.h) so one
 # source links against either; the cross toolchain file adds the device .so dir.
+# For a portable, dependency-free binary (e.g. to run on a musl/Alpine box with
+# no glibc), link everything static against the host's .a archives.
+if(UNIFI_STATIC)
+  set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
+  add_link_options(-static)
+endif()
 find_library(UNIFI_CRYPTO NAMES crypto libcrypto.so.1.0.0)
 find_library(UNIFI_Z      NAMES z libz.so.1)
 if(NOT UNIFI_CRYPTO)
   message(FATAL_ERROR "libcrypto not found (set CMAKE_LIBRARY_PATH or use cmake/arm-ax10.toolchain.cmake)")
 endif()
 target_link_libraries(unifi PUBLIC ${UNIFI_CRYPTO} ${UNIFI_Z})
+if(UNIFI_STATIC)
+  target_link_libraries(unifi PUBLIC dl pthread)   # OpenSSL's static deps
+endif()
 
 # --- src/lib/platform/* : HAL backends (one dir each) ----------------------
 # The same agent runs against either; the choice is the platform object passed
