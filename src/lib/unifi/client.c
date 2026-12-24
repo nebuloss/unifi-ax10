@@ -111,6 +111,7 @@ static int emit_vap_table(unifi_buf *b, const unifi_client *c, unifi_platform *p
 			total += rs.nsta;
 			unifi_radio_state_free(&rs);
 		}
+		unifi_info("  vap_table: %d vaps / %d stations", pl.nvap, total);
 		unifi_cfg_free(&cfg);
 	}
 	unifi_buf_puts(b, "]");
@@ -303,4 +304,16 @@ int         unifi_client_gcm(const unifi_client *c)        { return c->gcm; }
 const char *unifi_client_authkey_hex(const unifi_client *c)
 {
 	return c->authkey_hex[0] ? c->authkey_hex : NULL;
+}
+
+void unifi_client_set_system_cfg(unifi_client *c, const char *cfg)
+{
+	if (!c || !cfg || !*cfg)
+		return;
+	char *dup = malloc(strlen(cfg) + 1);
+	if (!dup)
+		return;
+	strcpy(dup, cfg);
+	free(c->system_cfg);
+	c->system_cfg = dup;
 }

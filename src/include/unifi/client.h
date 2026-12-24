@@ -40,6 +40,11 @@ int         unifi_client_adopted(const unifi_client *c);
 int         unifi_client_gcm(const unifi_client *c);
 const char *unifi_client_authkey_hex(const unifi_client *c); /* NULL until adopted */
 
+/* Seed the "last pushed config" from a locally-known config (e.g. the agent's
+ * applied-cfg), so client reporting (vap_table) works before the controller
+ * re-pushes system_cfg. A later controller push overrides it. */
+void unifi_client_set_system_cfg(unifi_client *c, const char *cfg);
+
 #ifdef __cplusplus
 }
 #endif

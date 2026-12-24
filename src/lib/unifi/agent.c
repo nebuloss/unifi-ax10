@@ -135,6 +135,11 @@ unifi_agent *unifi_agent_new(const unifi_agent_opts *o, unifi_platform *p)
 		}
 	}
 
+	/* Seed the client's config view so client reporting (vap_table) works
+	 * immediately, before the controller re-pushes system_cfg. */
+	if (a->applied_cfg)
+		unifi_client_set_system_cfg(a->client, a->applied_cfg);
+
 	a->start = time(NULL);
 	return a;
 }
