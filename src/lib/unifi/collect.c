@@ -74,9 +74,9 @@ int unifi_collect_parse_assoclist(const char *out, unifi_station **stations)
 
 	char *save = NULL;
 	for (char *ln = strtok_r(copy, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
-		char mac[32];
+		char mac[18];
 		int sig, noi;
-		if (sscanf(ln, "%31s %d dBm / %d dBm", mac, &sig, &noi) == 3 && is_mac(mac)) {
+		if (sscanf(ln, "%17s %d dBm / %d dBm", mac, &sig, &noi) == 3 && is_mac(mac)) {
 			if (n >= cap) {
 				cap = cap * 2 + 8;
 				arr = realloc(arr, (size_t)cap * sizeof *arr);
