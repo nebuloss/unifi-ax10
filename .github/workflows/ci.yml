@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  host:
+    name: host build + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y cmake zlib1g-dev
+      - name: Configure (MinSizeRel, host + sim + tests)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+      - name: Test (ctest)
+        run: ctest --test-dir build --output-on-failure
+
+  static:
+    name: static x86_64 (sim excluded, like the device build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y cmake zlib1g-dev
+      - name: Configure (static, no sim, no tests)
+        run: cmake -S . -B build-static -DUNIFI_STATIC=ON -DUNIFI_SIM=OFF -DUNIFI_BUILD_TESTS=OFF
+      - name: Build
+        run: cmake --build build-static -j"$(nproc)"
+      - name: selftest (AES-CBC/GCM + inform round-trip)
+        run: ./build-static/ax10 selftest
+      - name: Assert no sim symbols linked in
+        run: |
+          if nm build-static/ax10 2>/dev/null | grep -iE 'platform_sim_new|unifi_sim_command'; then
+            echo "sim symbols present in a hardware build!" >&2; exit 1
+          fi
+          echo "ok: no sim symbols"
+      - name: Upload static binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ax10-static-x86_64
+          path: build-static/ax10
+
+  cross:
+    name: cross ARM device binary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y cmake wget binutils libmpfr6 libmpc3 libgmp10 zlib1g-dev
+      - name: Fetch Bootlin armv5 glibc toolchain (matches the device)
+        run: |
+          set -eux
+          mkdir -p "$HOME/x-tools" && cd "$HOME/x-tools"
+          base=armv5-eabi--glibc--stable-2018.02-1
+          wget -q "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/${base}.tar.bz2"
+          tar xf "${base}.tar.bz2"
+          TC="$HOME/x-tools/${base}"
+          GCC=$(ls "$TC"/bin/*-gcc | head -1)
+          printf '#!/bin/sh\nexport LD_LIBRARY_PATH="%s/lib:$LD_LIBRARY_PATH"\nexec "%s" "$@"\n' "$TC" "$GCC" > "$HOME/x-tools/ax10-cc"
+          chmod +x "$HOME/x-tools/ax10-cc"
+          "$HOME/x-tools/ax10-cc" --version | head -1
+      - name: Provide a link-time libz.so.1 (device supplies the real one at runtime)
+        run: |
+          set -eux
+          base=armv5-eabi--glibc--stable-2018.02-1
+          TC="$HOME/x-tools/${base}"
+          mkdir -p "$HOME/x-tools/ax10-libs"
+          cat > /tmp/zstub.c <<'C'
+          int compress2(void){return 0;}
+          int uncompress(void){return 0;}
+          unsigned long compressBound(unsigned long n){return n+64;}
+          C
+          "$HOME/x-tools/ax10-cc" -shared -fPIC -Wl,-soname,libz.so.1 -o "$HOME/x-tools/ax10-libs/libz.so.1" /tmp/zstub.c
+          ln -sf libz.so.1 "$HOME/x-tools/ax10-libs/libz.so"
+          for l in libc.so.6 ld-linux.so.3; do
+            f=$(find "$TC" -name "$l" | head -1); [ -n "$f" ] && cp -a "$f" "$HOME/x-tools/ax10-libs/" || true
+          done
+          ls -l "$HOME/x-tools/ax10-libs"
+      - name: Cross-compile (toolchain forces sim + tests off)
+        run: |
+          cmake -S . -B build-arm -DCMAKE_TOOLCHAIN_FILE=cmake/arm-ax10.toolchain.cmake
+          cmake --build build-arm -j"$(nproc)"
+      - name: Inspect ARM binary
+        run: |
+          file build-arm/ax10
+          readelf -d build-arm/ax10 | grep NEEDED
+          size build-arm/ax10
+          if nm build-arm/ax10 2>/dev/null | grep -iE 'platform_sim_new|unifi_sim_command'; then
+            echo "sim symbols present in device build!" >&2; exit 1
+          fi
+          echo "ok: armv7 device binary, no sim symbols"
+      - name: Upload ARM binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ax10-armv7-device
+          path: build-arm/ax10
