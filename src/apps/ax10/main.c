@@ -238,6 +238,10 @@ int main(int argc, char **argv)
 		else { fprintf(stderr, "unknown arg: %s\n", a); return 1; }
 	}
 
+#ifndef UNIFI_HAVE_SIM
+	(void)every_set;   /* only read by the sim default-throttle logic */
+#endif
+
 	if (keyfile) {
 		char *k = read_whole(keyfile);
 		keyhex = k;   /* leaked at exit; fine for a one-shot */
