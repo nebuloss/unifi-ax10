@@ -38,6 +38,18 @@ struct unifi_agent {
 
 static char *dupopt(const char *s) { return s ? strdup(s) : NULL; }
 
+/* Report the device's real uptime. Prefer the platform (monotonic /proc/uptime)
+ * so an NTP clock step after boot can't inflate it; fall back to wall-clock. */
+static uint32_t agent_uptime(const unifi_agent *a)
+{
+	if (a->p->uptime) {
+		uint32_t u = a->p->uptime(a->p);
+		if (u)
+			return u;
+	}
+	return (uint32_t)(time(NULL) - a->start);
+}
+
 static int mac_is_zero(const uint8_t m[6])
 {
 	for (int i = 0; i < 6; i++)
@@ -152,7 +164,7 @@ static void broadcast_once(unifi_agent *a, uint32_t seq)
 	d.hostname = a->hostname;
 	d.model = a->model;
 	d.version = a->version;
-	d.uptime = (uint32_t)(time(NULL) - a->start);
+	d.uptime = agent_uptime(a);
 	d.seq = seq;
 	d.adopt_port = a->adopt_port;
 
@@ -202,7 +214,7 @@ int unifi_agent_run(unifi_agent *a)
 		if (a->broadcast)
 			broadcast_once(a, (uint32_t)(i + 1));
 
-		uint32_t uptime = (uint32_t)(time(NULL) - a->start);
+		uint32_t uptime = agent_uptime(a);
 		int st = unifi_client_inform(a->client, a->p, uptime);
 		if (st < 0)
 			unifi_warn("agent: inform #%d transport error", i);

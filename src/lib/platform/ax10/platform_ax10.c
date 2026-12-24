@@ -275,6 +275,21 @@ static char *ax10_run_capture(unifi_platform *p, const char *cmd)
 	return unifi_buf_steal(&b);
 }
 
+/* True device uptime from /proc/uptime (seconds since boot, first field).
+ * Monotonic, so immune to the NTP clock step that happens shortly after boot. */
+static uint32_t ax10_uptime(unifi_platform *p)
+{
+	(void)p;
+	FILE *f = fopen("/proc/uptime", "r");
+	if (!f)
+		return 0;
+	double up = 0;
+	if (fscanf(f, "%lf", &up) != 1)
+		up = 0;
+	fclose(f);
+	return up > 0 ? (uint32_t)up : 0;
+}
+
 static void ax10_destroy(unifi_platform *p)
 {
 	free(p);
@@ -294,6 +309,7 @@ unifi_platform *unifi_platform_ax10_new(void)
 	p->http_post = ax10_http_post;
 	p->udp_send = ax10_udp_send;
 	p->run_capture = ax10_run_capture;
+	p->uptime = ax10_uptime;
 	p->destroy = ax10_destroy;
 	return p;
 }

@@ -53,6 +53,11 @@ struct unifi_platform {
 	 * NULL when the backend cannot capture output. */
 	char *(*run_capture)(unifi_platform *p, const char *cmd);
 
+	/* Seconds since boot (true device uptime, monotonic across clock steps).
+	 * Optional: NULL when the backend cannot tell, and the agent falls back to
+	 * wall-clock since start (which an NTP step at boot would corrupt). */
+	uint32_t (*uptime)(unifi_platform *p);
+
 	void (*destroy)(unifi_platform *p);
 };
 

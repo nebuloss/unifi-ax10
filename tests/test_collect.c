@@ -54,5 +54,35 @@ int main(void)
 	CHECK(unifi_collect_parse_assoclist("No station connected\n", &none) == 0);
 	free(none);
 
+	/* `wl -i <if> sta_info <mac>` (format from the real AX10, values faked).
+	 * The decoys exercise the prefix-collision guard: the parser must read
+	 * "tx total pkts" not "tx total pkts sent", and "tx pkts retries" not
+	 * "tx data pkts retried" / "tx FW pkts retries" / "rx total pkts retried". */
+	const char *si =
+		"[VER 8] STA 02:11:22:33:44:55:\n"
+		"\t idle 6 seconds\n"
+		"\t in network 371 seconds\n"
+		"\t tx total pkts: 40853\n"
+		"\t tx total bytes: 62854498\n"
+		"\t tx failures: 0\n"
+		"\t rx data pkts: 4676\n"
+		"\t rx data bytes: 1815773\n"
+		"\t tx data pkts retried: 5\n"
+		"\t tx total pkts sent: 25525\n"
+		"\t tx pkts retries: 4955\n"
+		"\t tx pkts retry exhausted: 0\n"
+		"\t tx FW pkts retries: 7\n"
+		"\t rx total pkts retried: 919\n";
+	unifi_station one;
+	memset(&one, 0, sizeof one);
+	unifi_collect_parse_sta_info(si, &one);
+	CHECK(one.tx_packets == 40853);
+	CHECK(one.tx_bytes == 62854498ULL);
+	CHECK(one.rx_packets == 4676);
+	CHECK(one.rx_bytes == 1815773ULL);
+	CHECK(one.tx_retries == 4955);
+	CHECK(one.tx_failed == 0);
+	CHECK(one.conn_sec == 371);
+
 	TEST_DONE("test_collect");
 }

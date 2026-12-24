@@ -20,6 +20,12 @@ typedef struct {
 	int    inact_ms;   /* ms since last activity */
 	double rx_rate;    /* Mbit/s */
 	double tx_rate;    /* Mbit/s */
+	/* Cumulative counters from `wl sta_info` (0 until that is parsed). */
+	unsigned long long tx_bytes, rx_bytes;
+	unsigned long long tx_packets, rx_packets;
+	unsigned long long tx_retries;  /* retransmitted frames */
+	unsigned long long tx_failed;   /* failures + retry-exhausted */
+	int    conn_sec;   /* "in network" seconds = per-station uptime */
 } unifi_station;
 
 typedef struct {
@@ -42,6 +48,11 @@ void unifi_collect_parse_info(const char *ifname, const char *out, unifi_radio_s
 /* Parse `iwinfo <ifname> assoclist`; returns the station count and sets
  * *stations to a malloc'd array (caller frees), or 0 / NULL if none. */
 int  unifi_collect_parse_assoclist(const char *out, unifi_station **stations);
+
+/* Augment *st with the cumulative counters from `wl -i <if> sta_info <mac>`
+ * (tx/rx bytes+packets, tx_retries, tx_failed, conn_sec). Leaves the fields it
+ * cannot find at 0. iwinfo gives no retry data; this is the Broadcom source. */
+void unifi_collect_parse_sta_info(const char *out, unifi_station *st);
 
 /* Collect one VAP's live state through the platform (iwinfo info + assoclist).
  * A non-existent interface yields nsta=0 and empty fields. Returns 0, or -1 if

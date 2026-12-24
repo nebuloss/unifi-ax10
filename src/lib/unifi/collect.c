@@ -115,6 +115,33 @@ int unifi_collect_parse_assoclist(const char *out, unifi_station **stations)
 	return n;
 }
 
+/* Find "<label>" in out and read the unsigned integer that follows it.
+ * The label must include its trailing ':' so prefixes don't collide (e.g.
+ * "tx total pkts:" won't match "tx total pkts sent:"). */
+static unsigned long long find_u64(const char *out, const char *label)
+{
+	const char *p = out ? strstr(out, label) : NULL;
+	if (!p)
+		return 0;
+	unsigned long long v = 0;
+	sscanf(p + strlen(label), "%llu", &v);  /* %llu skips leading spaces */
+	return v;
+}
+
+void unifi_collect_parse_sta_info(const char *out, unifi_station *st)
+{
+	if (!out || !st)
+		return;
+	st->tx_bytes   = find_u64(out, "tx total bytes:");
+	st->rx_bytes   = find_u64(out, "rx data bytes:");
+	st->tx_packets = find_u64(out, "tx total pkts:");
+	st->rx_packets = find_u64(out, "rx data pkts:");
+	st->tx_retries = find_u64(out, "tx pkts retries:");
+	st->tx_failed  = find_u64(out, "tx failures:")
+	               + find_u64(out, "tx pkts retry exhausted:");
+	st->conn_sec   = (int)find_u64(out, "in network ");
+}
+
 int unifi_collect_radio(unifi_platform *p, const char *ifname, unifi_radio_state *r)
 {
 	memset(r, 0, sizeof *r);
@@ -136,6 +163,26 @@ int unifi_collect_radio(unifi_platform *p, const char *ifname, unifi_radio_state
 	if (al) {
 		r->nsta = unifi_collect_parse_assoclist(al, &r->stations);
 		free(al);
+	}
+
+	/* iwinfo has no retry/byte counters; pull them per station from the
+	 * Broadcom driver. Prefix PATH so wl (in /usr/sbin) is found regardless of
+	 * the agent's environment, and lowercase the MAC for the query. */
+	for (int i = 0; i < r->nsta; i++) {
+		char lmac[18];
+		int j = 0;
+		for (const char *m = r->stations[i].mac; *m && j < 17; m++)
+			lmac[j++] = (*m >= 'A' && *m <= 'Z') ? (char)(*m + 32) : *m;
+		lmac[j] = 0;
+		char c2[160];
+		snprintf(c2, sizeof c2,
+			"PATH=/sbin:/usr/sbin:/usr/bin:/bin wl -i %s sta_info %s 2>/dev/null",
+			ifname, lmac);
+		char *si = p->run_capture(p, c2);
+		if (si) {
+			unifi_collect_parse_sta_info(si, &r->stations[i]);
+			free(si);
+		}
 	}
 	return 0;
 }
