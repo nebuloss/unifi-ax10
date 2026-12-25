@@ -14,7 +14,9 @@
 	"radio.1.devname=ra0\nradio.1.phyname=wl0\nradio.1.ieee_mode=11ac\n" \
 	"radio.1.channel=36\nradio.1.countrycode=840\n" \
 	"aaa.1.devname=ra0\naaa.1.ssid=LabNet-5G\naaa.1.wpa=2\n" \
-	"aaa.1.wpa.key.1.mgmt=WPA-PSK\naaa.1.wpa.psk=placeholder5\naaa.1.br.devname=br.20\n"
+	"aaa.1.wpa.key.1.mgmt=WPA-PSK\naaa.1.wpa.psk=placeholder5\naaa.1.br.devname=br.20\n" \
+	"aaa.2.devname=ra0\naaa.2.ssid=LabNet-IoT\naaa.2.wpa=2\n" \
+	"aaa.2.wpa.key.1.mgmt=WPA-PSK\naaa.2.wpa.psk=placeholder6\naaa.2.br.devname=br.20\n"
 
 static const char *REPLY_ADOPT =
 	"{\"_type\":\"setparam\",\"server_time_in_utc\":\"0\","
@@ -67,6 +69,11 @@ int main(void)
 		CHECK(count_cmd(p, "ifconfig brv20 up") == 1);
 		CHECK(count_cmd(p, "hostapd -B /tmp/wl0_ax10.conf") == 1);
 		CHECK(count_cmd(p, "write_file /tmp/wl0_ax10.conf") == 1);
+		/* the 2nd BSS on the radio (wl0.3) is a dynamic brcm child vif: apply
+		 * must instantiate it (wlconf up) *before* hostapd binds it, then
+		 * nudge it up - guards the wl1.3/wl0.3 "stuck at 2 vaps" regression */
+		CHECK(count_cmd(p, "wlconf wl0.3 up") == 1);
+		CHECK(count_cmd(p, "wl -i wl0.3 bss up") == 1);
 		/* discovery broadcast went out each iteration */
 		CHECK(count_cmd(p, "udp_send 255.255.255.255:10001") == 2);
 		CHECK(count_cmd(p, "udp_send 233.89.188.1:10001") == 2);
