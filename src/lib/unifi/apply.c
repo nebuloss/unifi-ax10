@@ -64,13 +64,25 @@ void unifi_apply(unifi_platform *p, const unifi_plan *pl)
 		conf_paths(radios[r], vendor, ours);
 		unifi_platform_run(p, "kill $(ps w | grep '[h]ostapd -B %s' | awk '{print $1}') 2>/dev/null; true",
 		                   vendor);
+		const unifi_vap *aps[8];
+		int n = radio_vaps(pl, radios[r], aps);
+		/* Make sure every extra bss= child vif actually exists before hostapd
+		 * binds to it. On brcm these are dynamic vifs owned by whichever hostapd
+		 * is up; a boot race (we take over before the radio finished creating
+		 * them) or a prior revert can leave one absent, after which 'wl ... bss
+		 * up' fails with "adapter not found" and the BSS is lost for good -- the
+		 * stuck "2 vaps" on 2.4GHz (wl1.3 / the 2.4GHz user SSID). 'wlconf <if>
+		 * up' instantiates and configures the vif from nvram (the vendor's own
+		 * primitive) and is a no-op when it already exists, so it self-heals
+		 * both the boot race and the re-apply teardown. */
+		for (int i = 1; i < n; i++)
+			unifi_platform_run(p, "for t in 1 2 3; do wlconf %s up 2>/dev/null && break; sleep 1; done; true",
+			                   aps[i]->ifname);
 		unifi_platform_write_file(p, ours, conf, strlen(conf), 0600);
 		free(conf);
 		unifi_platform_run(p, "hostapd -B %s", ours);
-		/* The extra bss= children (wlN.3) come up down on brcm; nudge them up
-		 * with retries - 'wl bss up' fails right after hostapd launch. */
-		const unifi_vap *aps[8];
-		int n = radio_vaps(pl, radios[r], aps);
+		/* Children still come up 'down' on brcm; nudge them up (fails right
+		 * after hostapd launch, so retry). */
 		for (int i = 1; i < n; i++)
 			unifi_platform_run(p, "for t in 1 2 3 4 5 6; do wl -i %s bss up 2>/dev/null && break; sleep 1; done; true",
 			                   aps[i]->ifname);
