@@ -4,6 +4,7 @@
 #include "unifi/syscfg.h"
 #include "unifi/plan.h"
 #include "unifi/collect.h"
+#include "unifi/sysinfo.h"
 #include "unifi/json.h"
 #include "unifi/buf.h"
 #include "unifi/log.h"
@@ -30,6 +31,9 @@ struct unifi_client {
 	char     cfgversion[64];
 	char     authkey_hex[40];   /* "" until adopted */
 	char    *system_cfg;        /* last pushed system_cfg (owned), or NULL */
+
+	/* CPU% is a delta between informs; remember the previous jiffies. */
+	unsigned long long cpu_prev_total, cpu_prev_idle;
 };
 
 /* --- helpers --------------------------------------------------------------- */
@@ -70,6 +74,7 @@ static void serial_of(const char *mac, char out[16])
  * platform). Returns the total associated-station count. */
 struct dev_totals {
 	int nsta;
+	int nsta_2g, nsta_5g;   /* per-band, for radio_table_stats */
 	unsigned long long tx_bytes, rx_bytes, tx_packets, rx_packets, tx_retries, tx_failed;
 };
 
@@ -134,6 +139,10 @@ static void emit_vap_table(unifi_buf *b, const unifi_client *c,
 			}
 			unifi_buf_puts(b, "]}");
 			tot->nsta += rs.nsta;
+			if (radio[1] == 'a')        /* "na" = 5GHz, "ng" = 2.4GHz */
+				tot->nsta_5g += rs.nsta;
+			else
+				tot->nsta_2g += rs.nsta;
 			unifi_radio_state_free(&rs);
 		}
 		unifi_info("  vap_table: %d vaps / %d stations", pl.nvap, tot->nsta);
@@ -142,7 +151,90 @@ static void emit_vap_table(unifi_buf *b, const unifi_client *c,
 	unifi_buf_puts(b, "]");
 }
 
-static char *build_payload(const unifi_client *c, unifi_platform *p, uint32_t uptime)
+/* "system-stats" (the dashboard CPU/MEM gauges; values are strings) and
+ * "sys_stats" (load average as strings, memory as absolute bytes). */
+static void emit_system_stats(unifi_buf *b, unifi_client *c, unifi_platform *p,
+                              uint32_t uptime)
+{
+	unifi_sysinfo si;
+	unifi_collect_sysinfo(p, &si, &c->cpu_prev_total, &c->cpu_prev_idle);
+	unifi_buf_printf(b,
+		"\"system-stats\":{\"cpu\":\"%.1f\",\"mem\":\"%.1f\",\"uptime\":\"%u\"},",
+		si.cpu_pct, si.mem_pct, uptime);
+	unifi_buf_printf(b,
+		"\"sys_stats\":{\"loadavg_1\":\"%s\",\"loadavg_5\":\"%s\",\"loadavg_15\":\"%s\","
+		"\"mem_used\":%llu,\"mem_total\":%llu,\"mem_buffer\":%llu},",
+		si.load1[0] ? si.load1 : "0.00", si.load5[0] ? si.load5 : "0.00",
+		si.load15[0] ? si.load15 : "0.00", si.mem_used, si.mem_total, si.mem_buffer);
+}
+
+/* The wired uplink with live byte/packet counters from /proc/net/dev. */
+static void emit_if_table(unifi_buf *b, const unifi_client *c, unifi_platform *p,
+                          const char *ipstr)
+{
+	unsigned long long rxb = 0, rxp = 0, txb = 0, txp = 0;
+	if (p && p->read_file) {
+		char *nd = p->read_file(p, "/proc/net/dev", NULL);
+		if (nd) {
+			unifi_sysinfo_parse_netdev(nd, "eth0", &rxb, &rxp, &txb, &txp);
+			free(nd);
+		}
+	}
+	unifi_buf_printf(b,
+		"\"if_table\":[{\"name\":\"eth0\",\"mac\":\"%s\",\"ip\":\"%s\",\"up\":true,"
+		"\"enable\":true,\"full_duplex\":true,\"rx_bytes\":%llu,\"rx_packets\":%llu,"
+		"\"tx_bytes\":%llu,\"tx_packets\":%llu}],",
+		c->macstr, ipstr, rxb, rxp, txb, txp);
+}
+
+/* Live radio_table (with an athstats airtime sub-object) plus the sibling
+ * radio_table_stats array -- two parser lineages the controller may use, so we
+ * populate both. wl1 -> wifi0/ng (2.4GHz), wl0 -> wifi1/na (5GHz). */
+static void emit_radio_tables(unifi_buf *b, unifi_platform *p,
+                              const struct dev_totals *tot)
+{
+	const struct { const char *wl, *name, *radio; int max_tx, nsta; } R[2] = {
+		{ "wl1", "wifi0", "ng", 22, tot->nsta_2g },
+		{ "wl0", "wifi1", "na", 23, tot->nsta_5g },
+	};
+	unifi_radio_stats rs[2];
+	for (int i = 0; i < 2; i++)
+		unifi_collect_radio_stats(p, R[i].wl, &rs[i]);
+
+	unifi_buf_puts(b, "\"radio_table\":[");
+	for (int i = 0; i < 2; i++) {
+		const unifi_radio_stats *s = &rs[i];
+		unifi_buf_printf(b, "%s"
+			"{\"name\":\"%s\",\"radio\":\"%s\",\"channel\":%d,\"ht\":\"%d\","
+			"\"min_txpower\":5,\"max_txpower\":%d,\"nss\":2,\"tx_power\":%d,"
+			"\"tx_power_mode\":\"auto\",\"antenna_gain\":3,\"builtin_antenna\":true,"
+			"\"builtin_ant_gain\":3,\"athstats\":{\"cu_total\":%d,\"cu_self_rx\":%d,"
+			"\"cu_self_tx\":%d,\"cu_interf\":%d}}",
+			i ? "," : "", R[i].name, R[i].radio, s->channel, s->width ? s->width : 20,
+			R[i].max_tx, s->tx_power ? s->tx_power : R[i].max_tx,
+			s->cu_total, s->cu_self_rx, s->cu_self_tx, s->cu_interf);
+	}
+	unifi_buf_puts(b, "],");
+
+	unifi_buf_puts(b, "\"radio_table_stats\":[");
+	for (int i = 0; i < 2; i++) {
+		const unifi_radio_stats *s = &rs[i];
+		int sat = 100 - s->cu_total;      /* busier channel -> lower experience */
+		if (sat < 0)
+			sat = 0;
+		unifi_buf_printf(b, "%s"
+			"{\"name\":\"%s\",\"radio\":\"%s\",\"channel\":%d,\"state\":\"RUN\","
+			"\"cu_total\":%d,\"cu_self_rx\":%d,\"cu_self_tx\":%d,\"cu_interf\":%d,"
+			"\"satisfaction\":%d,\"num_sta\":%d,\"user-num_sta\":%d,\"guest-num_sta\":0,"
+			"\"tx_power\":%d,\"extchannel\":0,\"gain\":3}",
+			i ? "," : "", R[i].name, R[i].radio, s->channel, s->cu_total,
+			s->cu_self_rx, s->cu_self_tx, s->cu_interf, sat, R[i].nsta, R[i].nsta,
+			s->tx_power ? s->tx_power : R[i].max_tx);
+	}
+	unifi_buf_puts(b, "],");
+}
+
+static char *build_payload(unifi_client *c, unifi_platform *p, uint32_t uptime)
 {
 	char ipstr[16];
 	struct in_addr ia;
@@ -151,6 +243,14 @@ static char *build_payload(const unifi_client *c, unifi_platform *p, uint32_t up
 
 	int def = c->adopted ? 0 : 1;
 	int state = c->adopted ? 2 : 1;
+
+	/* vap_table is the costly pass (iwinfo + wl per VAP and station) and it
+	 * yields the per-radio station counts radio_table_stats reports, so build
+	 * it once into a temp buffer and splice it in below. */
+	unifi_buf vb;
+	unifi_buf_init(&vb);
+	struct dev_totals tot;
+	emit_vap_table(&vb, c, p, &tot);
 
 	unifi_buf b;
 	unifi_buf_init(&b);
@@ -163,18 +263,11 @@ static char *build_payload(const unifi_client *c, unifi_platform *p, uint32_t up
 		c->macstr, c->serial, c->model, c->model, c->model, c->version, ipstr,
 		c->hostname, c->url, uptime, (long)time(NULL), c->cfgversion, state,
 		def ? "true" : "false", def ? "true" : "false");
-	unifi_buf_printf(&b,
-		"\"if_table\":[{\"name\":\"eth0\",\"mac\":\"%s\",\"ip\":\"%s\",\"up\":true}],",
-		c->macstr, ipstr);
-	unifi_buf_puts(&b,
-		"\"radio_table\":[{\"name\":\"wifi0\",\"radio\":\"ng\",\"channel\":\"auto\",\"ht\":\"20\","
-		"\"min_txpower\":5,\"max_txpower\":22,\"nss\":2,\"tx_power\":\"auto\",\"tx_power_mode\":\"auto\","
-		"\"antenna_gain\":3,\"builtin_antenna\":true,\"builtin_ant_gain\":3},"
-		"{\"name\":\"wifi1\",\"radio\":\"na\",\"channel\":\"auto\",\"ht\":\"80\",\"min_txpower\":5,"
-		"\"max_txpower\":23,\"nss\":2,\"tx_power\":\"auto\",\"tx_power_mode\":\"auto\",\"antenna_gain\":3,"
-		"\"builtin_antenna\":true,\"builtin_ant_gain\":3}],");
-	struct dev_totals tot;
-	emit_vap_table(&b, c, p, &tot);
+	emit_if_table(&b, c, p, ipstr);
+	emit_system_stats(&b, c, p, uptime);
+	emit_radio_tables(&b, p, &tot);
+	unifi_buf_append(&b, vb.data, vb.len);   /* "vap_table":[...] */
+	unifi_buf_free(&vb);
 	unifi_buf_printf(&b,
 		",\"num_sta\":%d,\"user-num_sta\":%d,\"guest-num_sta\":0,"
 		"\"stat\":{\"user-num_sta\":%d,\"tx_packets\":%llu,\"tx_bytes\":%llu,"

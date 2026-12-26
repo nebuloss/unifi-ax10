@@ -36,6 +36,7 @@ add_library(unifi STATIC
   src/lib/unifi/apply.c
   src/lib/unifi/platform.c
   src/lib/unifi/collect.c
+  src/lib/unifi/sysinfo.c
   src/lib/unifi/client.c
   src/lib/unifi/agent.c
 )
@@ -90,7 +91,7 @@ endif()
 if(UNIFI_BUILD_TESTS)
   enable_testing()
   # Pure-library tests need no platform backend.
-  foreach(t crypto syscfg plan hostapd inform collect)
+  foreach(t crypto syscfg plan hostapd inform collect sysinfo)
     add_executable(test_${t} tests/test_${t}.c)
     target_link_libraries(test_${t} PRIVATE unifi)
     add_test(NAME ${t} COMMAND test_${t})
