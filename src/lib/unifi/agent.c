@@ -32,9 +32,17 @@ struct unifi_agent {
 	char *save_authkey;
 
 	char *applied_cfg;        /* currently-applied system_cfg text (owned) */
+	char *last_good_cfg;      /* last config confirmed to reach the controller */
+	char *rejected_cfg;       /* a config we reverted away from; don't re-apply */
+	int   consec_fail;        /* consecutive inform failures (for auto-revert) */
 	int   authkey_saved;
 	time_t start;
 };
+
+/* Auto-revert after this many consecutive inform failures following a config
+ * change: a run of failures right after a change is the signal that the change
+ * broke management. */
+#define UNIFI_REVERT_FAILS 3
 
 static char *dupopt(const char *s) { return s ? strdup(s) : NULL; }
 
@@ -70,6 +78,21 @@ static void act(unifi_platform *p, const char *cfg_text, int revert)
 	else
 		unifi_apply(p, &pl);
 	unifi_cfg_free(&c);
+}
+
+/* Move the live config from old_text to new_text by actuating only the delta,
+ * so unchanged radios (and their clients and child vifs) are left untouched. */
+static void reconcile_cfg(unifi_platform *p, const char *old_text, const char *new_text)
+{
+	unifi_cfg oc, nc;
+	unifi_cfg_parse(old_text, &oc);
+	unifi_cfg_parse(new_text, &nc);
+	unifi_plan op, np;
+	unifi_plan_compute(&oc, &op);
+	unifi_plan_compute(&nc, &np);
+	unifi_reconcile(p, &op, &np);
+	unifi_cfg_free(&oc);
+	unifi_cfg_free(&nc);
 }
 
 unifi_agent *unifi_agent_new(const unifi_agent_opts *o, unifi_platform *p)
@@ -179,8 +202,9 @@ static void broadcast_once(unifi_agent *a, uint32_t seq)
 	free(pkt);
 }
 
-/* Fold one inform's outcome into persistence + apply state. */
-static void post_inform(unifi_agent *a)
+/* Fold one inform's outcome into persistence + apply state. Returns 1 if it
+ * changed the live config (applied or reconciled a new one), else 0. */
+static int post_inform(unifi_agent *a)
 {
 	/* Persist the adopt key once. */
 	const char *ak = unifi_client_authkey_hex(a->client);
@@ -193,19 +217,32 @@ static void post_inform(unifi_agent *a)
 	}
 
 	if (!a->apply)
-		return;
+		return 0;
 	const char *cfg = unifi_client_system_cfg(a->client);
-	if (!cfg || (a->applied_cfg && strcmp(cfg, a->applied_cfg) == 0))
-		return;
+	if (!cfg)
+		return 0;
+	/* A config different from the one we last rejected clears the rejection. */
+	if (a->rejected_cfg && strcmp(cfg, a->rejected_cfg) != 0) {
+		free(a->rejected_cfg);
+		a->rejected_cfg = NULL;
+	}
+	if (a->applied_cfg && strcmp(cfg, a->applied_cfg) == 0)
+		return 0;               /* already in sync */
+	if (a->rejected_cfg)
+		return 0;               /* controller still pushing the known-bad cfg */
 
 	if (a->dump_cfg)
 		unifi_platform_write_file(a->p, a->dump_cfg, cfg, strlen(cfg), 0600);
-	if (a->applied_cfg)
-		act(a->p, a->applied_cfg, 1);   /* revert the old plan */
-	act(a->p, cfg, 0);                      /* apply the new plan */
+	if (a->applied_cfg) {
+		unifi_info("agent: reconciling to pushed config (delta only)");
+		reconcile_cfg(a->p, a->applied_cfg, cfg);
+	} else {
+		act(a->p, cfg, 0);      /* first config: full apply */
+	}
 	free(a->applied_cfg);
 	a->applied_cfg = strdup(cfg);
 	unifi_info("agent: applied pushed config");
+	return 1;
 }
 
 int unifi_agent_run(unifi_agent *a)
@@ -220,7 +257,33 @@ int unifi_agent_run(unifi_agent *a)
 			unifi_warn("agent: inform #%d transport error", i);
 		else if (st != 200)
 			unifi_info("agent: inform #%d -> HTTP %d", i, st);
-		post_inform(a);
+		/* changed == this round altered the live config (so it isn't vetted
+		 * yet); a success on an unchanged config is what confirms last-good. */
+		int changed = post_inform(a);
+
+		if (st == 200) {
+			a->consec_fail = 0;
+			/* This inform rode the config that was live *before* this round, so
+			 * a success confirms that one -- not a config we only just applied
+			 * (which the next inform will vet). */
+			if (!changed && a->applied_cfg &&
+			    (!a->last_good_cfg || strcmp(a->last_good_cfg, a->applied_cfg) != 0)) {
+				free(a->last_good_cfg);
+				a->last_good_cfg = strdup(a->applied_cfg);
+			}
+		} else if (++a->consec_fail >= UNIFI_REVERT_FAILS && a->apply &&
+		           a->applied_cfg && a->last_good_cfg &&
+		           strcmp(a->applied_cfg, a->last_good_cfg) != 0) {
+			unifi_warn("agent: %d informs failed after a config change; "
+			           "auto-reverting to last-good config", a->consec_fail);
+			reconcile_cfg(a->p, a->applied_cfg, a->last_good_cfg);
+			free(a->rejected_cfg);
+			a->rejected_cfg = strdup(a->applied_cfg);   /* refuse to re-apply it */
+			free(a->applied_cfg);
+			a->applied_cfg = strdup(a->last_good_cfg);
+			unifi_client_set_system_cfg(a->client, a->last_good_cfg);
+			a->consec_fail = 0;
+		}
 
 		if (a->iterations == 0 || i < a->iterations - 1)
 			if (a->every_sec > 0)
@@ -240,5 +303,7 @@ void unifi_agent_free(unifi_agent *a)
 	free(a->dump_cfg);
 	free(a->save_authkey);
 	free(a->applied_cfg);
+	free(a->last_good_cfg);
+	free(a->rejected_cfg);
 	free(a);
 }

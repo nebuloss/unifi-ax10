@@ -95,10 +95,15 @@ if(UNIFI_BUILD_TESTS)
     target_link_libraries(test_${t} PRIVATE unifi)
     add_test(NAME ${t} COMMAND test_${t})
   endforeach()
-  # The agent end-to-end test drives the simulation backend.
+  # The agent end-to-end test and the reconcile test drive the sim backend
+  # (it records the mutating commands they assert on).
   if(UNIFI_SIM)
     add_executable(test_agent_sim tests/test_agent_sim.c)
     target_link_libraries(test_agent_sim PRIVATE platform_sim unifi)
     add_test(NAME agent_sim COMMAND test_agent_sim)
+
+    add_executable(test_reconcile tests/test_reconcile.c)
+    target_link_libraries(test_reconcile PRIVATE platform_sim unifi)
+    add_test(NAME reconcile COMMAND test_reconcile)
   endif()
 endif()
