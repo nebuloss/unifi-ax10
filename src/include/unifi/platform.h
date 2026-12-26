@@ -86,6 +86,8 @@ unifi_platform *unifi_platform_sim_new(const unifi_sim_opts *opts);
 /* Simulation introspection (for tests / dry runs). */
 int         unifi_sim_command_count(unifi_platform *p);
 const char *unifi_sim_command(unifi_platform *p, int i);
+/* Decrypted body of the most recent inform the device posted, or NULL. */
+const char *unifi_sim_last_inform(unifi_platform *p);
 
 #ifdef __cplusplus
 }

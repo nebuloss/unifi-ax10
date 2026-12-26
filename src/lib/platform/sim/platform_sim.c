@@ -31,6 +31,8 @@ typedef struct {
 	int          nreplies;
 	int          reply_idx;
 
+	char        *last_inform; /* decrypted plaintext of the last inform, owned */
+
 	uint8_t      key[UNIFI_KEY_LEN];  /* controller's current key */
 } sim_ctx;
 
@@ -137,11 +139,18 @@ static int sim_http_post(unifi_platform *p, const char *url,
 	if (blen < UNIFI_INFORM_HDR_LEN)
 		return -1;
 
-	/* Decrypt the device's inform (best effort; ignore the content). */
+	/* Decrypt the device's inform and keep the plaintext for introspection. */
 	uint8_t *pt = NULL;
 	long pl = unifi_inform_decode(body, blen, s->key, &pt);
-	if (pl >= 0)
+	if (pl >= 0) {
+		free(s->last_inform);
+		s->last_inform = malloc((size_t)pl + 1);
+		if (s->last_inform) {
+			memcpy(s->last_inform, pt, (size_t)pl);
+			s->last_inform[pl] = '\0';
+		}
 		free(pt);
+	}
 
 	const char *reply = next_reply(s);
 	int req_gcm = (body[15] & 0x08) ? 1 : 0;   /* mirror the device's cipher */
@@ -191,6 +200,7 @@ static void sim_destroy(unifi_platform *p)
 		for (int i = 0; i < s->ncmd; i++)
 			free(s->cmds[i]);
 		free(s->cmds);
+		free(s->last_inform);
 		free(s);
 	}
 	free(p);
@@ -240,4 +250,9 @@ const char *unifi_sim_command(unifi_platform *p, int i)
 {
 	sim_ctx *s = p->ctx;
 	return (i >= 0 && i < s->ncmd) ? s->cmds[i] : NULL;
+}
+
+const char *unifi_sim_last_inform(unifi_platform *p)
+{
+	return p ? ((sim_ctx *)p->ctx)->last_inform : NULL;
 }

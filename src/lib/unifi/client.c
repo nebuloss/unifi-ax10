@@ -20,6 +20,7 @@ struct unifi_client {
 	char     macstr[18];
 	char     serial[16];
 	uint32_t ip;
+	char     iface[16];         /* iface to re-read the live IP from, or "" */
 	char    *hostname;
 	char    *model;
 	char    *version;
@@ -242,6 +243,16 @@ static void emit_radio_tables(unifi_buf *b, unifi_platform *p,
 
 static char *build_payload(unifi_client *c, unifi_platform *p, uint32_t uptime)
 {
+	/* Re-resolve our own IP live each inform. At boot the stock firmware
+	 * briefly leaves its default 192.168.0.254 on the LAN bridge before the
+	 * DHCP lease lands; resolving once at startup would freeze that stale
+	 * value. Keep the last-good IP if the lookup fails or returns nothing. */
+	if (p->get_ipv4 && c->iface[0]) {
+		uint32_t cur = p->get_ipv4(p, c->iface);
+		if (cur)
+			c->ip = cur;
+	}
+
 	char ipstr[16];
 	struct in_addr ia;
 	ia.s_addr = c->ip;
@@ -379,6 +390,7 @@ unifi_client *unifi_client_new(const unifi_client_opts *o)
 	         o->mac[0], o->mac[1], o->mac[2], o->mac[3], o->mac[4], o->mac[5]);
 	serial_of(c->macstr, c->serial);
 	c->ip = o->ip;
+	snprintf(c->iface, sizeof c->iface, "%s", o->mac_iface ? o->mac_iface : "");
 	c->hostname = dupstr(o->hostname, "ax10");
 	c->model = dupstr(o->model, "U7LT");
 	c->version = dupstr(o->version, "6.8.2.15592");

@@ -18,7 +18,10 @@ typedef struct unifi_client unifi_client;
 
 typedef struct {
 	uint8_t     mac[6];
-	uint32_t    ip;            /* network byte order */
+	uint32_t    ip;            /* network byte order; initial/fallback value */
+	const char *mac_iface;     /* if set, re-read the IP from this iface each
+	                              inform (keeps the reported IP live); NULL to
+	                              report `ip` unchanged */
 	const char *hostname;
 	const char *model;
 	const char *version;

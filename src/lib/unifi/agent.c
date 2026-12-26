@@ -136,6 +136,7 @@ unifi_agent *unifi_agent_new(const unifi_agent_opts *o, unifi_platform *p)
 	unifi_client_opts co = {0};
 	memcpy(co.mac, a->mac, 6);
 	co.ip = a->ip;
+	co.mac_iface = iface;      /* let the client keep the reported IP live */
 	co.hostname = a->hostname;
 	co.model = a->model;
 	co.version = a->version;
