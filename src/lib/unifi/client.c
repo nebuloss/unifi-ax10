@@ -34,6 +34,12 @@ struct unifi_client {
 
 	/* CPU% is a delta between informs; remember the previous jiffies. */
 	unsigned long long cpu_prev_total, cpu_prev_idle;
+
+	/* Client-control state folded from replies (Tier 2). */
+	char    *blocked_sta;       /* desired block list (newline MACs), owned */
+	char     pending_cmd[24];   /* one-shot cmd name, "" if none */
+	char     pending_mac[20];
+	int      locating;
 };
 
 /* --- helpers --------------------------------------------------------------- */
@@ -272,10 +278,10 @@ static char *build_payload(unifi_client *c, unifi_platform *p, uint32_t uptime)
 		",\"num_sta\":%d,\"user-num_sta\":%d,\"guest-num_sta\":0,"
 		"\"stat\":{\"user-num_sta\":%d,\"tx_packets\":%llu,\"tx_bytes\":%llu,"
 		"\"tx_retries\":%llu,\"tx_failed\":%llu,\"rx_packets\":%llu,\"rx_bytes\":%llu},"
-		"\"selfrun_beacon\":true,\"isolated\":false,\"locating\":false}",
+		"\"selfrun_beacon\":true,\"isolated\":false,\"locating\":%s}",
 		tot.nsta, tot.nsta, tot.nsta,
 		tot.tx_packets, tot.tx_bytes, tot.tx_retries, tot.tx_failed,
-		tot.rx_packets, tot.rx_bytes);
+		tot.rx_packets, tot.rx_bytes, c->locating ? "true" : "false");
 	return unifi_buf_steal(&b);
 }
 
@@ -283,7 +289,6 @@ static void handle_reply(unifi_client *c, const char *json)
 {
 	char *typ = unifi_json_string(json, "_type");
 	unifi_info("  reply _type=%s", typ ? typ : "?");
-	free(typ);
 
 	char *topcv = unifi_json_string(json, "cfgversion");
 	if (topcv && *topcv)
@@ -327,6 +332,39 @@ static void handle_reply(unifi_client *c, const char *json)
 	} else {
 		free(sys);
 	}
+
+	/* Persistent block list (newline-separated MACs). Present on setparam; when
+	 * absent (e.g. a bare noop) keep the last one. */
+	char *bs = unifi_json_string(json, "blocked_sta");
+	if (bs) {
+		free(c->blocked_sta);
+		c->blocked_sta = bs;   /* may be "" meaning "no blocks" */
+	}
+
+	/* One-shot device commands. Locate is pure state echoed back in the inform;
+	 * block/kick need the radios so they are left for the agent to actuate. The
+	 * remote-exec / SSH-tunnel family is refused outright. */
+	if (typ && strcmp(typ, "cmd") == 0) {
+		char *cmd = unifi_json_string(json, "cmd");
+		char *mac = unifi_json_string(json, "mac");
+		if (cmd) {
+			if (strcmp(cmd, "set-locate") == 0) {
+				c->locating = 1;
+			} else if (strcmp(cmd, "unset-locate") == 0) {
+				c->locating = 0;
+			} else if (strcmp(cmd, "kick-sta") == 0 ||
+			           strcmp(cmd, "block-sta") == 0 ||
+			           strcmp(cmd, "unblock-sta") == 0) {
+				snprintf(c->pending_cmd, sizeof c->pending_cmd, "%s", cmd);
+				snprintf(c->pending_mac, sizeof c->pending_mac, "%s", mac ? mac : "");
+			} else {
+				unifi_info("  refusing cmd '%s'", cmd);
+			}
+		}
+		free(cmd);
+		free(mac);
+	}
+	free(typ);
 }
 
 /* --- lifecycle ------------------------------------------------------------- */
@@ -369,6 +407,7 @@ void unifi_client_free(unifi_client *c)
 	free(c->version);
 	free(c->url);
 	free(c->system_cfg);
+	free(c->blocked_sta);
 	free(c);
 }
 
@@ -437,4 +476,23 @@ void unifi_client_set_system_cfg(unifi_client *c, const char *cfg)
 	strcpy(dup, cfg);
 	free(c->system_cfg);
 	c->system_cfg = dup;
+}
+
+const char *unifi_client_blocked_sta(const unifi_client *c)
+{
+	return (c->blocked_sta && c->blocked_sta[0]) ? c->blocked_sta : NULL;
+}
+
+int unifi_client_locating(const unifi_client *c) { return c->locating; }
+
+int unifi_client_take_command(unifi_client *c, char *cmd, size_t cmdsz,
+                              char *mac, size_t macsz)
+{
+	if (!c->pending_cmd[0])
+		return 0;
+	snprintf(cmd, cmdsz, "%s", c->pending_cmd);
+	snprintf(mac, macsz, "%s", c->pending_mac);
+	c->pending_cmd[0] = 0;
+	c->pending_mac[0] = 0;
+	return 1;
 }

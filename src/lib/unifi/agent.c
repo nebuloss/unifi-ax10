@@ -1,6 +1,7 @@
 #include "unifi/agent.h"
 #include "unifi/client.h"
 #include "unifi/apply.h"
+#include "unifi/command.h"
 #include "unifi/plan.h"
 #include "unifi/syscfg.h"
 #include "unifi/discovery.h"
@@ -8,6 +9,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <time.h>
@@ -34,6 +36,7 @@ struct unifi_agent {
 	char *applied_cfg;        /* currently-applied system_cfg text (owned) */
 	char *last_good_cfg;      /* last config confirmed to reach the controller */
 	char *rejected_cfg;       /* a config we reverted away from; don't re-apply */
+	char *applied_blocklist;  /* block list already actuated (newline MACs) */
 	int   consec_fail;        /* consecutive inform failures (for auto-revert) */
 	int   authkey_saved;
 	time_t start;
@@ -245,6 +248,98 @@ static int post_inform(unifi_agent *a)
 	return 1;
 }
 
+/* The managed VAP ifnames of a config (wl0.1, wl1.1, ...), where the live
+ * hostapd control sockets are, so client-control reaches every BSS. */
+static int plan_vap_ifnames(const char *cfg_text, char out[][16], int max)
+{
+	unifi_cfg c;
+	unifi_cfg_parse(cfg_text, &c);
+	unifi_plan pl;
+	unifi_plan_compute(&c, &pl);
+	int n = 0;
+	for (int i = 0; i < pl.nvap && n < max; i++)
+		if (pl.vaps[i].ifname[0])
+			snprintf(out[n++], 16, "%s", pl.vaps[i].ifname);
+	unifi_cfg_free(&c);
+	return n;
+}
+
+/* Is mac one of the newline-separated entries of list (case-insensitive)? */
+static int list_has(const char *list, const char *mac)
+{
+	if (!list)
+		return 0;
+	char *copy = strdup(list);
+	if (!copy)
+		return 0;
+	int found = 0;
+	char *sv = NULL;
+	for (char *ln = strtok_r(copy, "\r\n", &sv); ln && !found; ln = strtok_r(NULL, "\r\n", &sv))
+		if (strcasecmp(ln, mac) == 0)
+			found = 1;
+	free(copy);
+	return found;
+}
+
+/* Converge the live deny ACLs to the controller's desired block list: block
+ * each newly-listed MAC, unblock each one that dropped off. */
+static void reconcile_blocklist(unifi_agent *a, const char *const *vaps, int nv)
+{
+	const char *want = unifi_client_blocked_sta(a->client);
+	if (want) {
+		char *copy = strdup(want);
+		char *sv = NULL;
+		for (char *ln = strtok_r(copy, "\r\n", &sv); ln; ln = strtok_r(NULL, "\r\n", &sv))
+			if (unifi_mac_valid(ln) && !list_has(a->applied_blocklist, ln)) {
+				unifi_info("agent: blocking client %s", ln);
+				unifi_cmd_block(a->p, vaps, nv, ln);
+			}
+		free(copy);
+	}
+	if (a->applied_blocklist) {
+		char *copy = strdup(a->applied_blocklist);
+		char *sv = NULL;
+		for (char *ln = strtok_r(copy, "\r\n", &sv); ln; ln = strtok_r(NULL, "\r\n", &sv))
+			if (unifi_mac_valid(ln) && !list_has(want, ln)) {
+				unifi_info("agent: unblocking client %s", ln);
+				unifi_cmd_unblock(a->p, vaps, nv, ln);
+			}
+		free(copy);
+	}
+	free(a->applied_blocklist);
+	a->applied_blocklist = want ? strdup(want) : NULL;
+}
+
+/* Actuate the controller's client-control: one-shot kick/block/unblock plus the
+ * persistent block list, across the current config's VAPs. */
+static void apply_commands(unifi_agent *a)
+{
+	if (!a->apply || !a->applied_cfg)
+		return;
+	char ifbuf[UNIFI_MAX_VAP][16];
+	int nv = plan_vap_ifnames(a->applied_cfg, ifbuf, UNIFI_MAX_VAP);
+	if (nv == 0)
+		return;
+	const char *vaps[UNIFI_MAX_VAP];
+	for (int i = 0; i < nv; i++)
+		vaps[i] = ifbuf[i];
+
+	char cmd[24], mac[20];
+	if (unifi_client_take_command(a->client, cmd, sizeof cmd, mac, sizeof mac)) {
+		if (strcmp(cmd, "kick-sta") == 0) {
+			unifi_info("agent: kick %s", mac);
+			unifi_cmd_kick(a->p, vaps, nv, mac);
+		} else if (strcmp(cmd, "block-sta") == 0) {
+			unifi_info("agent: block %s", mac);
+			unifi_cmd_block(a->p, vaps, nv, mac);
+		} else if (strcmp(cmd, "unblock-sta") == 0) {
+			unifi_info("agent: unblock %s", mac);
+			unifi_cmd_unblock(a->p, vaps, nv, mac);
+		}
+	}
+	reconcile_blocklist(a, vaps, nv);
+}
+
 int unifi_agent_run(unifi_agent *a)
 {
 	for (int i = 0; a->iterations == 0 || i < a->iterations; i++) {
@@ -260,6 +355,7 @@ int unifi_agent_run(unifi_agent *a)
 		/* changed == this round altered the live config (so it isn't vetted
 		 * yet); a success on an unchanged config is what confirms last-good. */
 		int changed = post_inform(a);
+		apply_commands(a);
 
 		if (st == 200) {
 			a->consec_fail = 0;
@@ -305,5 +401,6 @@ void unifi_agent_free(unifi_agent *a)
 	free(a->applied_cfg);
 	free(a->last_good_cfg);
 	free(a->rejected_cfg);
+	free(a->applied_blocklist);
 	free(a);
 }

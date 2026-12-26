@@ -37,6 +37,7 @@ add_library(unifi STATIC
   src/lib/unifi/platform.c
   src/lib/unifi/collect.c
   src/lib/unifi/sysinfo.c
+  src/lib/unifi/command.c
   src/lib/unifi/client.c
   src/lib/unifi/agent.c
 )
@@ -106,5 +107,9 @@ if(UNIFI_BUILD_TESTS)
     add_executable(test_reconcile tests/test_reconcile.c)
     target_link_libraries(test_reconcile PRIVATE platform_sim unifi)
     add_test(NAME reconcile COMMAND test_reconcile)
+
+    add_executable(test_command tests/test_command.c)
+    target_link_libraries(test_command PRIVATE platform_sim unifi)
+    add_test(NAME command COMMAND test_command)
   endif()
 endif()

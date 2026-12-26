@@ -45,6 +45,20 @@ const char *unifi_client_authkey_hex(const unifi_client *c); /* NULL until adopt
  * re-pushes system_cfg. A later controller push overrides it. */
 void unifi_client_set_system_cfg(unifi_client *c, const char *cfg);
 
+/* --- controller client-control, folded from inform replies (Tier 2) -------- */
+
+/* The desired blocked-station list (newline-separated MACs) the controller last
+ * pushed, or NULL if none. Owned by the client. */
+const char *unifi_client_blocked_sta(const unifi_client *c);
+
+/* If a one-shot client command (kick-sta / block-sta / unblock-sta) is pending,
+ * copy its name and MAC out, clear it, and return 1; else return 0. */
+int unifi_client_take_command(unifi_client *c, char *cmd, size_t cmdsz,
+                              char *mac, size_t macsz);
+
+/* 1 if the controller asked the AP to locate (blink), else 0. */
+int unifi_client_locating(const unifi_client *c);
+
 #ifdef __cplusplus
 }
 #endif
