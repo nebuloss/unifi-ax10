@@ -29,13 +29,14 @@ static void vap_block(unifi_buf *b, const unifi_vap *ap)
 	unifi_buf_printf(b, "auth_algs=1\n");
 	if (ap->hidden)
 		unifi_buf_printf(b, "ignore_broadcast_ssid=1\n");
+	int sae = 0;
 	if (strcmp(ap->security, "open") == 0) {
 		/* no wpa */
 	} else if (strstr(ap->security, "sae")) {
+		sae = 1;
 		unifi_buf_printf(b, "wpa=2\n");
 		unifi_buf_printf(b, "wpa_key_mgmt=SAE\n");
 		unifi_buf_printf(b, "rsn_pairwise=CCMP\n");
-		unifi_buf_printf(b, "ieee80211w=2\n");
 		unifi_buf_printf(b, "sae_password=%s\n", ap->psk);
 	} else {
 		unifi_buf_printf(b, "wpa=2\n");
@@ -44,6 +45,30 @@ static void vap_block(unifi_buf *b, const unifi_vap *ap)
 		unifi_buf_printf(b, "rsn_pairwise=CCMP\n");
 		unifi_buf_printf(b, "wpa_passphrase=%s\n", ap->psk);
 	}
+
+	/* Management-frame protection: SAE mandates it, otherwise honor the
+	 * controller's pmf setting (0 off / 1 optional / 2 required). */
+	int w = sae ? 2 : ap->pmf;
+	if (w > 0)
+		unifi_buf_printf(b, "ieee80211w=%d\n", w);
+
+	/* 802.11v BSS Transition Management - lets the controller steer clients
+	 * between APs. Supported by this hostapd build. */
+	if (ap->bss_transition)
+		unifi_buf_printf(b, "bss_transition=1\n");
+
+	/* 802.11k Radio Resource Measurement - neighbor/beacon reports to speed
+	 * client-driven roaming decisions. */
+	if (ap->rrm) {
+		unifi_buf_printf(b, "rrm_neighbor_report=1\n");
+		unifi_buf_printf(b, "rrm_beacon_report=1\n");
+	}
+
+	/* 802.11r fast transition: this vendor hostapd lacks ft_psk, so honoring
+	 * the flag would stop the radio from starting. Record intent, emit nothing
+	 * that hostapd would reject. */
+	if (ap->ft)
+		unifi_buf_printf(b, "# 802.11r (FT-PSK) requested; unsupported on this hostapd build - skipped\n");
 }
 
 char *unifi_hostapd_conf(const unifi_plan *pl, const char *radio)

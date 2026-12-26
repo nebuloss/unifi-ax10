@@ -37,6 +37,10 @@ typedef struct {
 	int  hidden;
 	int  has_psk;
 	int  vid;
+	int  bss_transition; /* 802.11v BTM  (aaa.N.bss_transition=enabled) */
+	int  rrm;            /* 802.11k RRM  (aaa.N.11k.status=enabled)     */
+	int  pmf;            /* mgmt-frame protection: 0 off / 1 opt / 2 req */
+	int  ft;             /* 802.11r fast transition requested           */
 } unifi_vap;
 
 typedef struct {

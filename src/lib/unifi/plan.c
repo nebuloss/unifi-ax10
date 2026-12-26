@@ -218,6 +218,20 @@ void unifi_plan_compute(const unifi_cfg *c, unifi_plan *pl)
 			ap->has_psk = 1;
 			snprintf(ap->psk, sizeof ap->psk, "%s", k);
 		}
+		/* roaming + management-frame-protection capabilities */
+		const char *bt = unifi_cfg_getf(c, "%sbss_transition", a);
+		ap->bss_transition = (bt && strcmp(bt, "enabled") == 0);
+		const char *k11 = unifi_cfg_getf(c, "%s11k.status", a);
+		ap->rrm = (k11 && strcmp(k11, "enabled") == 0);
+		const char *fts = unifi_cfg_getf(c, "%sft.status", a);
+		ap->ft = (fts && strcmp(fts, "enabled") == 0);
+		const char *pm = unifi_cfg_getf(c, "%spmf.status", a);
+		if (pm && strcmp(pm, "required") == 0)
+			ap->pmf = 2;
+		else if (pm && (strcmp(pm, "optional") == 0 || strcmp(pm, "enabled") == 0))
+			ap->pmf = 1;
+		else
+			ap->pmf = 0;
 		if (rr >= 0) {
 			snprintf(ap->channel, sizeof ap->channel, "%s", radios[rr].channel);
 			snprintf(ap->country, sizeof ap->country, "%s", radios[rr].country);
