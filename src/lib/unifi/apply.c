@@ -1,5 +1,6 @@
 #include "unifi/apply.h"
 #include "unifi/hostapd.h"
+#include "unifi/log.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,15 @@ static void conf_paths(const char *radio, char vendor[64], char ours[64])
 {
 	snprintf(vendor, 64, "/tmp/%s.1_hapd.conf", radio);
 	snprintf(ours, 64, "/tmp/%s_ax10.conf", radio);
+}
+
+int unifi_hostapd_running(const char *ps_output, const char *conf_path)
+{
+	if (!ps_output || !conf_path || !*conf_path)
+		return 0;
+	char needle[80];
+	snprintf(needle, sizeof needle, "hostapd -B %s", conf_path);
+	return strstr(ps_output, needle) != NULL;
 }
 
 /* The managed VAPs on a radio, sorted by allocated ifname. */
@@ -226,4 +236,29 @@ void unifi_reconcile(unifi_platform *p, const unifi_plan *old, const unifi_plan 
 	for (int i = 0; i < old->nsubif; i++)
 		if (!find_subif(neu, old->subifs[i].name))
 			del_subif(p, &old->subifs[i]);
+}
+
+/* --- liveness watchdog ----------------------------------------------------- */
+
+void unifi_heal_radios(unifi_platform *p, const unifi_plan *pl)
+{
+	if (!p || !p->run_capture)
+		return;
+	char radios[4][8];
+	int nr = unifi_plan_managed_radios(pl, radios);
+	if (nr == 0)
+		return;
+	/* One wide process listing; check every managed radio against it. 'ps w'
+	 * (not plain 'ps', which busybox truncates) so the full '-B <conf>' argument
+	 * is visible -- the same listing start_radio/stop_radio match on. */
+	char *ps = p->run_capture(p, "ps w");
+	for (int r = 0; r < nr; r++) {
+		char vendor[64], ours[64];
+		conf_paths(radios[r], vendor, ours);
+		if (unifi_hostapd_running(ps, ours))
+			continue;
+		unifi_warn("agent: hostapd for %s is down -- relaunching (liveness)", radios[r]);
+		start_radio(p, pl, radios[r]);
+	}
+	free(ps);
 }

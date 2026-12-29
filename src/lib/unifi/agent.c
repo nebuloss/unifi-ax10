@@ -343,6 +343,21 @@ static void apply_commands(unifi_agent *a)
 	reconcile_blocklist(a, vaps, nv);
 }
 
+/* Relaunch any managed radio whose hostapd has died. Computes the plan from the
+ * live config, like apply_commands does, and defers the actual check to
+ * unifi_heal_radios (which leaves healthy radios untouched). */
+static void heal_radios(unifi_agent *a)
+{
+	if (!a->apply || !a->applied_cfg)
+		return;
+	unifi_cfg c;
+	unifi_cfg_parse(a->applied_cfg, &c);
+	unifi_plan pl;
+	unifi_plan_compute(&c, &pl);
+	unifi_heal_radios(a->p, &pl);
+	unifi_cfg_free(&c);
+}
+
 int unifi_agent_run(unifi_agent *a)
 {
 	for (int i = 0; a->iterations == 0 || i < a->iterations; i++) {
@@ -359,6 +374,14 @@ int unifi_agent_run(unifi_agent *a)
 		 * yet); a success on an unchanged config is what confirms last-good. */
 		int changed = post_inform(a);
 		apply_commands(a);
+
+		/* Liveness watchdog: relaunch a radio's hostapd if it has crashed. Skip
+		 * the first iteration and any round that just (re)applied config -- a
+		 * just-launched hostapd may not be in the process list yet, and
+		 * relaunching it would collide on its control socket. In steady state
+		 * this recovers a dead radio within one inform. */
+		if (i > 0 && !changed)
+			heal_radios(a);
 
 		/* Console Terminal: install the controller's SSH key + a :22 listener. */
 		if (a->apply)

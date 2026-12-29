@@ -109,6 +109,10 @@ if(UNIFI_BUILD_TESTS)
     target_link_libraries(test_reconcile PRIVATE platform_sim unifi)
     add_test(NAME reconcile COMMAND test_reconcile)
 
+    add_executable(test_heal tests/test_heal.c)
+    target_link_libraries(test_heal PRIVATE platform_sim unifi)
+    add_test(NAME heal COMMAND test_heal)
+
     add_executable(test_command tests/test_command.c)
     target_link_libraries(test_command PRIVATE platform_sim unifi)
     add_test(NAME command COMMAND test_command)

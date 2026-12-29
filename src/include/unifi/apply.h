@@ -24,6 +24,21 @@ void unifi_revert(unifi_platform *p, const unifi_plan *plan);
  * itself emits no commands. */
 void unifi_reconcile(unifi_platform *p, const unifi_plan *old, const unifi_plan *neu);
 
+/* Liveness watchdog. For each managed radio in the plan, check whether its
+ * hostapd is still running and relaunch it (via the same bring-up apply uses) if
+ * it has died. It only ever adds a missing hostapd -- a running radio and its
+ * clients are never touched -- so it safely recovers a crashed authenticator
+ * (the 2026-12-29 5GHz outage) without disturbing a healthy one. The caller must
+ * not run it in the same round it just (re)started a radio: a freshly launched
+ * hostapd may not be in the process list yet, and relaunching it would collide
+ * on the control socket. No-op when the platform cannot capture output. */
+void unifi_heal_radios(unifi_platform *p, const unifi_plan *plan);
+
+/* Pure, off-device-testable: does a 'hostapd -B <conf_path>' process appear in
+ * the given `ps` output? (conf_path is our generated conf, e.g.
+ * /tmp/wl0_ax10.conf, so the vendor hostapd on a different conf never matches.) */
+int unifi_hostapd_running(const char *ps_output, const char *conf_path);
+
 #ifdef __cplusplus
 }
 #endif
