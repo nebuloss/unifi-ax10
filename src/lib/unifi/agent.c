@@ -2,6 +2,7 @@
 #include "unifi/client.h"
 #include "unifi/apply.h"
 #include "unifi/command.h"
+#include "unifi/sshd.h"
 #include "unifi/plan.h"
 #include "unifi/syscfg.h"
 #include "unifi/discovery.h"
@@ -39,6 +40,7 @@ struct unifi_agent {
 	char *applied_blocklist;  /* block list already actuated (newline MACs) */
 	int   consec_fail;        /* consecutive inform failures (for auto-revert) */
 	int   authkey_saved;
+	int   sshd_state;         /* 1 once the console :22 dropbear was started */
 	time_t start;
 };
 
@@ -357,6 +359,10 @@ int unifi_agent_run(unifi_agent *a)
 		 * yet); a success on an unchanged config is what confirms last-good. */
 		int changed = post_inform(a);
 		apply_commands(a);
+
+		/* Console Terminal: install the controller's SSH key + a :22 listener. */
+		if (a->apply)
+			unifi_sshd_sync(a->p, unifi_client_system_cfg(a->client), &a->sshd_state);
 
 		/* Controller "Restart" (console) -> reboot. Ignore a reboot request that
 		 * arrives in the first couple of minutes after boot: it is almost

@@ -38,6 +38,7 @@ add_library(unifi STATIC
   src/lib/unifi/collect.c
   src/lib/unifi/sysinfo.c
   src/lib/unifi/command.c
+  src/lib/unifi/sshd.c
   src/lib/unifi/client.c
   src/lib/unifi/agent.c
 )
@@ -119,5 +120,9 @@ if(UNIFI_BUILD_TESTS)
     add_executable(test_reboot tests/test_reboot.c)
     target_link_libraries(test_reboot PRIVATE platform_sim unifi)
     add_test(NAME reboot COMMAND test_reboot)
+
+    add_executable(test_sshd tests/test_sshd.c)
+    target_link_libraries(test_sshd PRIVATE platform_sim unifi)
+    add_test(NAME sshd COMMAND test_sshd)
   endif()
 endif()
