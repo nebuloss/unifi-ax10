@@ -356,7 +356,11 @@ static void handle_reply(unifi_client *c, const char *json)
 	/* One-shot device commands. Locate is pure state echoed back in the inform;
 	 * block/kick need the radios so they are left for the agent to actuate. The
 	 * remote-exec / SSH-tunnel family is refused outright. */
-	if (typ && strcmp(typ, "cmd") == 0) {
+	if (typ && (strcmp(typ, "reboot") == 0 || strcmp(typ, "power-cycle") == 0)) {
+		/* The controller asks for a reboot as its own reply type (confirmed live),
+		 * not as a cmd under _type:"cmd". */
+		c->pending_reboot = 1;
+	} else if (typ && strcmp(typ, "cmd") == 0) {
 		char *cmd = unifi_json_string(json, "cmd");
 		char *mac = unifi_json_string(json, "mac");
 		if (cmd) {

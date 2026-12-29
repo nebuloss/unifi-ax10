@@ -12,9 +12,10 @@ static const char *REPLY_ADOPT =
 	"{\"_type\":\"setparam\",\"server_time_in_utc\":\"0\","
 	"\"mgmt_cfg\":\"authkey=00112233445566778899aabbccddeeff\n"
 	"use_aes_gcm=true\ncfgversion=simcfg1\"}";
+/* The controller sends a reboot as its own reply type (confirmed on a live
+ * console Restart), not as a cmd under _type:"cmd". */
 static const char *REPLY_REBOOT =
-	"{\"_type\":\"cmd\",\"cmd\":\"reboot\",\"_id\":\"cmd1\","
-	"\"mac\":\"9c:53:22:00:00:01\"}";
+	"{\"_type\":\"reboot\",\"_id\":\"cmd1\",\"server_time_in_utc\":\"0\"}";
 
 static int count_cmd(unifi_platform *p, const char *needle)
 {
