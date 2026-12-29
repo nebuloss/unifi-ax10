@@ -41,6 +41,7 @@ struct unifi_client {
 	char     pending_cmd[24];   /* one-shot cmd name, "" if none */
 	char     pending_mac[20];
 	int      locating;
+	int      pending_reboot;    /* controller asked for a reboot (one-shot) */
 };
 
 /* --- helpers --------------------------------------------------------------- */
@@ -368,6 +369,8 @@ static void handle_reply(unifi_client *c, const char *json)
 			           strcmp(cmd, "unblock-sta") == 0) {
 				snprintf(c->pending_cmd, sizeof c->pending_cmd, "%s", cmd);
 				snprintf(c->pending_mac, sizeof c->pending_mac, "%s", mac ? mac : "");
+			} else if (strcmp(cmd, "reboot") == 0 || strcmp(cmd, "power-cycle") == 0) {
+				c->pending_reboot = 1;
 			} else {
 				unifi_info("  refusing cmd '%s'", cmd);
 			}
@@ -507,4 +510,11 @@ int unifi_client_take_command(unifi_client *c, char *cmd, size_t cmdsz,
 	c->pending_cmd[0] = 0;
 	c->pending_mac[0] = 0;
 	return 1;
+}
+
+int unifi_client_take_reboot(unifi_client *c)
+{
+	int r = c->pending_reboot;
+	c->pending_reboot = 0;
+	return r;
 }

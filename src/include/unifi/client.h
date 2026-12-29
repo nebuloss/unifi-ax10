@@ -62,6 +62,10 @@ int unifi_client_take_command(unifi_client *c, char *cmd, size_t cmdsz,
 /* 1 if the controller asked the AP to locate (blink), else 0. */
 int unifi_client_locating(const unifi_client *c);
 
+/* If the controller asked the AP to reboot (the console's "Restart"), return 1
+ * and clear the request; else 0. The agent performs the actual reboot. */
+int unifi_client_take_reboot(unifi_client *c);
+
 #ifdef __cplusplus
 }
 #endif

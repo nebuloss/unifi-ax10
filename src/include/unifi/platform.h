@@ -79,6 +79,7 @@ typedef struct {
 	const char  *ipv4;     /* "10.0.0.154" */
 	const char **replies;  /* fake-controller reply JSON documents */
 	int          nreplies;
+	uint32_t     uptime;   /* reported device uptime, seconds (0 = a large default) */
 } unifi_sim_opts;
 
 unifi_platform *unifi_platform_sim_new(const unifi_sim_opts *opts);

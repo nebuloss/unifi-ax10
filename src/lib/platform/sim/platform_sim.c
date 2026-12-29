@@ -22,6 +22,7 @@
 typedef struct {
 	uint8_t      mac[6];
 	uint32_t     ip;
+	uint32_t     uptime;      /* reported uptime (tests set this; 0 = default) */
 
 	char       **cmds;        /* recorded run/write/udp calls */
 	int          ncmd;
@@ -193,6 +194,12 @@ static char *sim_run_capture(unifi_platform *p, const char *cmd)
 	return strdup("");
 }
 
+static uint32_t sim_uptime(unifi_platform *p)
+{
+	uint32_t u = ((sim_ctx *)p->ctx)->uptime;
+	return u ? u : 100000;   /* default: well past the agent's early-boot guard */
+}
+
 static void sim_destroy(unifi_platform *p)
 {
 	sim_ctx *s = p->ctx;
@@ -225,6 +232,7 @@ unifi_platform *unifi_platform_sim_new(const unifi_sim_opts *opts)
 	if (opts) {
 		s->replies = opts->replies;
 		s->nreplies = opts->nreplies;
+		s->uptime = opts->uptime;
 	}
 	unifi_default_key(s->key);   /* controller starts with the pre-adopt key */
 
@@ -237,6 +245,7 @@ unifi_platform *unifi_platform_sim_new(const unifi_sim_opts *opts)
 	p->http_post = sim_http_post;
 	p->udp_send = sim_udp_send;
 	p->run_capture = sim_run_capture;
+	p->uptime = sim_uptime;
 	p->destroy = sim_destroy;
 	return p;
 }

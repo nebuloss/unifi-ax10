@@ -358,6 +358,20 @@ int unifi_agent_run(unifi_agent *a)
 		int changed = post_inform(a);
 		apply_commands(a);
 
+		/* Controller "Restart" (console) -> reboot. Ignore a reboot request that
+		 * arrives in the first couple of minutes after boot: it is almost
+		 * certainly a stale command the controller has not cleared yet, and
+		 * acting on it would risk a reboot loop (we hold no cross-reboot state). */
+		if (a->apply && unifi_client_take_reboot(a->client)) {
+			if (uptime < 120) {
+				unifi_info("agent: ignoring reboot command (%us uptime -- likely stale)", uptime);
+			} else {
+				unifi_info("agent: controller requested reboot -- rebooting now");
+				unifi_platform_run(a->p, "reboot");
+				break;
+			}
+		}
+
 		if (st == 200) {
 			a->consec_fail = 0;
 			/* This inform rode the config that was live *before* this round, so
