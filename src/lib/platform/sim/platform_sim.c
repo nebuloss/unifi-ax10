@@ -187,10 +187,23 @@ static int sim_http_post(unifi_platform *p, const char *url,
 
 static char *sim_run_capture(unifi_platform *p, const char *cmd)
 {
-	(void)p;
-	(void)cmd;
-	/* The sim has no Wi-Fi; collection finds no stations. Reads are not
-	 * recorded, so the command log stays limited to mutating operations. */
+	sim_ctx *s = p->ctx;
+	/* Model 'ps' well enough for the liveness watchdog: report the hostapd
+	 * processes the agent has launched (recorded run() commands beginning with
+	 * "hostapd -B "), so a radio that was started reads as alive and is not
+	 * relaunched. Kills are not modeled -- no test stops a radio then probes
+	 * liveness. Captures are not recorded, so the command log the assertions use
+	 * stays limited to mutating operations. */
+	if (cmd && strncmp(cmd, "ps", 2) == 0 && (cmd[2] == ' ' || cmd[2] == '\0')) {
+		unifi_buf b;
+		unifi_buf_init(&b);
+		for (int i = 0; i < s->ncmd; i++)
+			if (strncmp(s->cmds[i], "hostapd -B ", 11) == 0)
+				unifi_buf_printf(&b, "%d root 0 S %s\n", 1000 + i, s->cmds[i]);
+		char *out = unifi_buf_steal(&b);
+		return out ? out : strdup("");
+	}
+	/* The sim has no Wi-Fi; other collection finds no stations/RF data. */
 	return strdup("");
 }
 
