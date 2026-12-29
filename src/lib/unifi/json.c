@@ -8,16 +8,26 @@ char *unifi_json_string(const char *json, const char *key)
 {
 	char pat[128];
 	snprintf(pat, sizeof pat, "\"%s\"", key);
-	const char *p = strstr(json, pat);
-	if (!p)
-		return NULL;
-	p += strlen(pat);
 
-	while (*p == ' ' || *p == '\t')
-		p++;
-	if (*p != ':')
-		return NULL;
-	p++;
+	/* Find the *key* "<key>": and skip matches where the same quoted token
+	 * appears as a value (e.g. "_type":"cmd" when searching for "cmd"), which
+	 * are not followed by a colon. Controller key order is not guaranteed, so a
+	 * naive first-match would miss the real key. */
+	const char *p = json;
+	for (;;) {
+		p = strstr(p, pat);
+		if (!p)
+			return NULL;
+		const char *q = p + strlen(pat);
+		while (*q == ' ' || *q == '\t')
+			q++;
+		if (*q == ':') {
+			p = q + 1;
+			break;
+		}
+		p += strlen(pat);   /* a value that looks like the key; keep looking */
+	}
+
 	while (*p == ' ' || *p == '\t')
 		p++;
 	if (*p != '"')
