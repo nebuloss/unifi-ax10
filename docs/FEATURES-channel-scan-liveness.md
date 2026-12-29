@@ -1,7 +1,8 @@
 # Design plan: hostapd liveness, channel selection, RF/interference scan
 
-**Status: PLAN — for review before any device changes.** Nothing here is
-implemented yet. The device is the family's sole AP; any step that restarts a
+**Status: feature 1 (liveness watchdog) IMPLEMENTED, DEPLOYED & reboot-persistent
+(2026-12-29); features 2 & 3 remain plans — for review before any device
+changes.** The device is the family's sole AP; any step that restarts a
 radio, pins a channel, or runs an active scan interrupts live clients, so every
 such step is gated on explicit approval and called out below as **[DISRUPTIVE]**.
 Read-only grounding steps are marked **[READ-ONLY]**.
@@ -57,7 +58,15 @@ So the **passive airtime/interference bars already populate** (`cu_*` from
 
 ---
 
-## 1. hostapd liveness watchdog  *(small, low-risk — do first)*
+## 1. hostapd liveness watchdog  *(DONE — implemented, deployed, validated)*
+
+**Shipped 2026-12-29** (`unifi_heal_radios`/`unifi_hostapd_running` in apply.c,
+wired into the agent loop; `test_heal` + sim `ps` model). Built on dev-build
+(14/14 tests pass), deployed to the live AP (agent binary md5 8018ac37, icons
+md5 6e5d3220 with the boot hook preserved byte-identical), and validated live:
+killing the 5 GHz hostapd was detected and relaunched within ~5 s (one inform),
+clients reassociated, and 2.4 GHz was untouched — with zero spurious relaunches
+in steady state.
 
 ### Problem (observed 2026-12-29)
 After a boot the 5 GHz `hostapd` had crashed/failed while 2.4 GHz stayed up. The
